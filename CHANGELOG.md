@@ -2,6 +2,23 @@
 
 What changed in Trivium, newest first. Dates are the day the change was pushed to `main`.
 
+## v0.4.0, 2026-11-29
+
+### Added
+
+- **Target overrides, 2026-11-29:** `POST /api/targets` lets another application set the model and
+  effort of a target. The values are kept in `target-overrides.yaml` and win over `targets.yaml`.
+
+- **Weekly model update, 2026-11-29:** the workflow `update-models` asks the Anthropic Models API for
+  the newest model of each Claude family and opens a pull request when the shipped config is behind.
+  It needs the repository secret `ANTHROPIC_API_KEY`. Codex targets are not covered.
+
+### Changed
+
+- **Newer Claude models in the shipped config, 2026-11-29:** `claude-haiku` runs `claude-haiku-5-5`
+  (was `claude-haiku-4-5`), `claude-sonnet` runs `claude-sonnet-5-5` (was `claude-sonnet-5`) and
+  `claude-fable` runs `claude-fable-5-2` (was `claude-fable-5-1`). A config of your own keeps its names.
+
 ## v0.3.0, 2026-11-24
 
 ### Removed

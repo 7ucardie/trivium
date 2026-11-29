@@ -176,6 +176,10 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
                 if path == "/api/rate":
                     router.rate(body["id"], body["verdict"], body.get("should"))
                     return self._json(200, {"ok": True})
+                if path == "/api/targets":
+                    # Another application chooses the model per target; the rules still pick the target.
+                    config.write_overrides(cfg, body)
+                    return self._json(200, [router.target_info(t) for t in cfg["targets"]])
                 if path == "/api/run":
                     d = self._decision(body)
                     target = body.get("target") or d["target"]["name"]

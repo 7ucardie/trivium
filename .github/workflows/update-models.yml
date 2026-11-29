@@ -1,0 +1,59 @@
+name: update-models
+
+# Every Monday: look up the newest Claude models and open a pull request when the shipped config is
+# behind. Needs the repository secret ANTHROPIC_API_KEY, and the repository setting "Allow GitHub
+# Actions to create and approve pull requests" (Settings > Actions > General).
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency: update-models
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Look up the newest Claude models
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        shell: bash  # with pipefail, so a failing script fails the step despite the tee
+        run: uv run --no-project --with anthropic python scripts/update_models.py | tee changes.md
+      # A pull request opened by this workflow does not start the test workflow, so test here.
+      - name: Run tests
+        env:
+          PYTHONPATH: src
+        run: uv run --no-project --with pyyaml --with pytest pytest -q
+      - name: Open or refresh the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- src/trivium/targets.yaml; then
+            echo "Nothing to update."
+            exit 0
+          fi
+          {
+            echo "The Models API lists a newer model for these targets:"
+            echo
+            cat changes.md
+            echo
+            echo "The tests passed with the new names. A newer model can cost more per prompt and can"
+            echo "behave differently: check the price and try one prompt before merging."
+          } > body.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B update-models
+          git commit -m "Update the Claude models in the shipped config" -- src/trivium/targets.yaml
+          git push --force origin update-models
+          if gh pr view update-models --json state --jq .state | grep -q OPEN; then
+            gh pr edit update-models --body-file body.md
+          else
+            gh pr create --base main --head update-models \
+              --title "Update the Claude models in the shipped config" --body-file body.md
+          fi

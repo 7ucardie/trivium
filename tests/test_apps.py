@@ -117,9 +117,11 @@ def test_app_edit_prefills_and_cd(router, tmp_path):
 
 import threading
 import urllib.error
+import copy
+from pathlib import Path
 import urllib.request
 
-from trivium import security, server
+from trivium import config, security, server
 
 
 @pytest.fixture
@@ -129,7 +131,7 @@ def api(router, tmp_path, monkeypatch):
     monkeypatch.setattr(session.subprocess, "run", lambda cmd, check=False: opened.append(cmd))  # no real `open`
     # Windows opens a console with Popen instead of `open -a Terminal`.
     monkeypatch.setattr(session.subprocess, "Popen", lambda cmd, **kw: opened.append(cmd))
-    httpd = server.make_server(router.engine, 0, backend="semif", cfg=CFG)
+    httpd = server.make_server(router.engine, 0, backend="semif", cfg=copy.deepcopy(CFG))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
 
@@ -158,7 +160,7 @@ def test_api_decide_pick_run_rate(api):
     assert call("/api/pick", {"id": d["id"], "target": "opus"})[1]["name"] == "claude-opus"
     code, out = call("/api/run", {"id": d["id"], "target": "claude-opus", "mode": "terminal"})
     assert code == 200 and opened[0][:3] == (
-        ["claude", "--model", "claude-opus-5-5"] if os.name == "nt" else ["open", "-a", "Terminal"])
+        ["claude", "--model", CFG["targets"]["claude-opus"]["model"]] if os.name == "nt" else ["open", "-a", "Terminal"])
     code, _ = call("/api/rate", {"id": d["id"], "verdict": "bad", "should": "sonnet"})
     kinds = [r["type"] for r in records()]
     assert code == 200 and kinds[-3:] == ["decision", "pick", "feedback"]
@@ -171,6 +173,55 @@ def test_api_one_shot_streams_local_answer(api):
     events = [json.loads(line) for line in text.splitlines()]
     assert code == 200 and events[0]["kind"] == "status"
     assert "".join(e["text"] for e in events if e["kind"] == "text") == "local answer"
+
+
+def test_api_sets_the_model_of_a_target(api, monkeypatch):
+    call, opened, tmp_path = api
+    kept = tmp_path / "target-overrides.yaml"
+    monkeypatch.setenv("TRIVIUM_TARGET_OVERRIDES", str(kept))
+    code, targets = call("/api/targets", {"claude-opus": {"model": "claude-opus-9"},
+                                          "codex-sol": {"effort": None}})
+    by_name = {t["name"]: t for t in targets}
+    assert code == 200 and by_name["claude-opus"]["model"] == "claude-opus-9"
+    assert by_name["codex-sol"]["effort"] is None and by_name["codex-sol"]["model"] == "gpt-6-sol"
+    assert by_name["claude-opus"]["vendor"] == "claude" and by_name["claude-opus"]["tier"] == "frontier"
+    # The running server uses it at once, and so does the next start, of the server or of `ask`.
+    _, d = call("/api/decide", {"prompt": "add retry", "cwd": str(tmp_path)})
+    call("/api/run", {"id": d["id"], "target": "claude-opus", "mode": "terminal"})
+    assert "claude-opus-9" in json.dumps(opened[0]) or "claude-opus-9" in Path(opened[0][-1]).read_text()
+    assert config.load()["targets"]["claude-opus"]["model"] == "claude-opus-9"
+    # A second call adds to the first.
+    call("/api/targets", {"claude-haiku": {"model": "claude-haiku-9"}})
+    loaded = config.load()["targets"]
+    assert loaded["claude-opus"]["model"] == "claude-opus-9" and loaded["claude-haiku"]["model"] == "claude-haiku-9"
+    assert call("/api/targets", {"claude-opus": {"model": "x"}}, token=False)[0] == 401
+
+
+@pytest.mark.parametrize("body,message", [
+    ({"claude-nope": {"model": "x"}}, "unknown target"),
+    ({"claude-opus": {"vendor": "codex"}}, "model"),             # only model and effort
+    ({"claude-opus": {"model": "x; rm -rf ~"}}, "plain name"),   # it ends up on a command line
+    ({"claude-opus": {"model": ""}}, "plain name"),
+    ({"claude-opus": {"model": None}}, "plain name"),
+    ({"claude-opus": {}}, "model"),
+    ({"claude-haiku": {"model": "fine"}, "claude-opus": {"model": "$(id)"}}, "plain name"),
+])
+def test_api_refuses_a_wrong_override_and_keeps_nothing(api, monkeypatch, body, message):
+    call, _, tmp_path = api
+    kept = tmp_path / "target-overrides.yaml"
+    monkeypatch.setenv("TRIVIUM_TARGET_OVERRIDES", str(kept))
+    code, err = call("/api/targets", body)
+    assert code == 400 and message in err["error"]
+    assert not kept.exists()
+    assert {t["name"]: t["model"] for t in call("/api/targets")[1]}["claude-haiku"] == CFG["targets"]["claude-haiku"]["model"]
+
+
+def test_a_broken_overrides_file_names_itself(tmp_path, monkeypatch):
+    kept = tmp_path / "target-overrides.yaml"
+    monkeypatch.setenv("TRIVIUM_TARGET_OVERRIDES", str(kept))
+    kept.write_text("claude-nope: {model: x}\n")
+    with pytest.raises(ValueError, match="target-overrides.yaml.*unknown target"):
+        config.load()
 
 
 def test_api_guards(api):

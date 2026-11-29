@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from importlib.resources import files
 from pathlib import Path
 
@@ -43,8 +44,61 @@ def calibration_path() -> Path:
     return USER_CONFIG.parent / "calibration.yaml"
 
 
+def overrides_path() -> Path:
+    """Where POST /api/targets keeps the model and effort another application chose per target."""
+    if env := os.environ.get("TRIVIUM_TARGET_OVERRIDES"):
+        return Path(env).expanduser()
+    return USER_CONFIG.parent / "target-overrides.yaml"
+
+
+# Only what to run, not where a rule points: vendor, tier and the rules stay in the hand-edited config.
+OVERRIDABLE = ("model", "effort")
+# The value ends up on a command line and in a launch script.
+_PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}")
+
+
+def apply_overrides(cfg: dict, overrides: dict) -> None:
+    """Set model and effort per target, in place. `effort: null` takes the effort away."""
+    if not isinstance(overrides, dict):
+        raise ValueError("target overrides: needs {target: {model, effort}}")
+    for name, fields in overrides.items():
+        if name not in cfg["targets"]:
+            raise ValueError(f"target override {name!r}: unknown target, choose from {sorted(cfg['targets'])}")
+        if not isinstance(fields, dict) or not fields or set(fields) - set(OVERRIDABLE):
+            raise ValueError(f"target override {name!r}: needs one or both of {list(OVERRIDABLE)}")
+        for key, value in fields.items():
+            if value is None and key == "effort":
+                continue
+            if not isinstance(value, str) or not _PLAIN.fullmatch(value):
+                raise ValueError(f"target override {name!r}: {key} must be a plain name such as claude-haiku-5-5")
+        cfg["targets"][name] = {**cfg["targets"][name], **fields}
+
+
+def write_overrides(cfg: dict, overrides: dict) -> Path:
+    """Apply the overrides to cfg and keep them for the next start. Nothing is written if one is wrong."""
+    path = overrides_path()
+    kept = (yaml.safe_load(path.read_text()) if path.exists() else None) or {}
+    apply_overrides({"targets": dict(cfg["targets"])}, overrides)  # all or nothing
+    for name, fields in overrides.items():
+        kept[name] = {**kept.get(name, {}), **fields}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    scratch = path.with_suffix(".tmp")
+    scratch.write_text("# Written by POST /api/targets. Per target: the model and effort to use instead of\n"
+                       "# the ones in targets.yaml. Delete a line, or this file, to go back.\n"
+                       + yaml.safe_dump(kept, sort_keys=False))
+    os.replace(scratch, path)  # a reader never sees half a file
+    apply_overrides(cfg, overrides)
+    return path
+
+
 def load(path: Path | None = None) -> dict:
     cfg = yaml.safe_load((path or config_path()).read_text())
+    chosen = overrides_path()
+    if chosen.exists():
+        try:
+            apply_overrides(cfg, yaml.safe_load(chosen.read_text()) or {})
+        except (ValueError, yaml.YAMLError) as error:
+            raise ValueError(f"{chosen}: {error}") from error
     written = calibration_path()
     if written.exists():
         # Fitted values override the config's calibration block, backend by backend.

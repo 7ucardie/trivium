@@ -45,8 +45,9 @@ def test_one_shot_uses_streaming_flags_and_reports_exit_codes(monkeypatch, tmp_p
     monkeypatch.setattr(session.subprocess, "Popen",
                         lambda cmd, **kw: seen.append(cmd) or FakeProc(lines("claude-stream.jsonl")))
     events = list(router.one_shot("claude-sonnet", "count", str(tmp_path)))
-    assert seen[0][:3] == ["claude", "--model", "claude-sonnet-5"] and "--include-partial-messages" in seen[0]
-    assert events[0] == ("status", "starting claude (claude-sonnet-5)")
+    model = CFG["targets"]["claude-sonnet"]["model"]
+    assert seen[0][:3] == ["claude", "--model", model] and "--include-partial-messages" in seen[0]
+    assert events[0] == ("status", f"starting claude ({model})")
     monkeypatch.setattr(session.subprocess, "Popen", lambda cmd, **kw: FakeProc([], code=2))
     assert list(router.one_shot("codex-sol", "x", str(tmp_path)))[-1] == ("error", "codex exited with code 2")
 

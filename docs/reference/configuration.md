@@ -24,6 +24,24 @@ If the router fails (the model server is down, a System One server does not answ
 goes to the `fallback` target and the decision says "router failed" with the cause. `ask eval`,
 `ask calibrate` and `ask correct` stop with the error instead.
 
+## Target overrides
+
+Another application can choose which model a target runs, without editing `targets.yaml`:
+
+```sh
+curl -X POST http://127.0.0.1:8765/api/targets \\
+  -H "X-Trivium-Token: $(ask token)" -H "Content-Type: application/json" \\
+  -d '{"claude-haiku": {"model": "claude-haiku-5-5"}, "codex-sol": {"effort": "medium"}}'
+```
+
+- Only `model` and `effort` of a target that exists can be set; `"effort": null` takes the effort away.
+  Vendor, tier, the rules and the list of targets stay in `targets.yaml`.
+- A value must be a plain name (letters, digits and `. _ : / -`). One wrong entry refuses the whole call.
+- The running server uses the new values at once. They are kept in `target-overrides.yaml` next to your
+  config (or the file in `TRIVIUM_TARGET_OVERRIDES`), so `ask` and the next start use them too.
+- The overrides win over `targets.yaml`. To go back, delete the entry or the file and restart the server.
+- Trivium does not check that the model exists; a wrong name fails when `claude` or `codex` starts.
+
 ## Guard
 
 Before a prompt goes to the router, the decision log or a model, Trivium checks it for four kinds of

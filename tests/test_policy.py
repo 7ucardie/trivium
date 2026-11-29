@@ -65,7 +65,7 @@ def test_resolve_to_unknown():
 
 def test_launch_argv():
     t = CFG["targets"]
-    assert launch.argv(t["claude-opus"], "hi", one_shot=True) == ["claude", "--model", "claude-opus-5-5", "-p", "hi"]
+    assert launch.argv(t["claude-opus"], "hi", one_shot=True) == ["claude", "--model", t["claude-opus"]["model"], "-p", "hi"]
     assert launch.argv(t["codex-sol"], "hi", one_shot=False) == [
         "codex", "-m", "gpt-6-sol", "-c", 'model_reasoning_effort="high"', "hi"]
     assert launch.argv(t["codex-luna"], "hi", one_shot=True)[:2] == ["codex", "exec"]
@@ -99,3 +99,29 @@ def test_option_weights_shift_the_choice():
 def test_config_rejects_bad_weights():
     with pytest.raises(ValueError, match="option_weights"):
         config.validate({**CFG, "option_weights": {"difficulty": {"epic": 2}}})
+
+
+def test_update_models_picks_the_newest_of_the_same_family():
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "update_models", Path(__file__).parent.parent / "scripts" / "update_models.py")
+    um = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(um)
+    available = ["claude-haiku-4-5-20251001", "claude-haiku-5-5", "claude-haiku-6", "claude-opus-5-5",
+                 "claude-opus-5-5-fast", "claude-opus-10-1-20270101", "claude-sonnet-4-6", "claude-mythos-9"]
+    assert um.newest("claude-haiku-4-5", available) == "claude-haiku-6"
+    assert um.newest("claude-opus-5-5", available) == "claude-opus-10-1"   # 10 > 5, and no date suffix
+    assert um.newest("claude-sonnet-5-5", available) == "claude-sonnet-5-5"  # never back to an older one
+    assert um.newest("claude-fable-5-2", available) == "claude-fable-5-2"    # another family is not a successor
+    assert um.newest("my-proxy-model", available) == "my-proxy-model"
+    text = ("  local: {vendor: local, tier: local, model: Qwen/Qwen3.5-4B}\n"
+            "  claude-haiku:   {vendor: claude, tier: fast,     model: claude-haiku-4-5}\n"
+            "  codex-sol: {vendor: codex, tier: mid, model: gpt-6-sol, effort: high}\n")
+    new, changes = um.update(text, available)
+    assert changes == ["claude-haiku-4-5 -> claude-haiku-6"]
+    assert new == text.replace("claude-haiku-4-5}", "claude-haiku-6}")
+    # The shipped config is one this script can read: every Claude target is found.
+    shipped = um.CONFIG.read_text(encoding="utf-8")
+    assert len(um.TARGET.findall(shipped)) == 4
