@@ -2,7 +2,7 @@
 
 What changed in Trivium, newest first. Dates are the day the change was pushed to `main`.
 
-## Unreleased (after v0.5.0)
+## v0.6.0, 2026-11-30
 
 ### Changed
 

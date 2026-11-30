@@ -2447,7 +2447,7 @@ wheels = [
 
 [[package]]
 name = "trivium"
-version = "0.5.0"
+version = "0.6.0"
 source = { editable = "." }
 dependencies = [
     { name = "huggingface-hub" },
