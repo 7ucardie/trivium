@@ -21,7 +21,7 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
       - name: Look up the newest Claude models
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -70,7 +70,7 @@ jobs:
       TITLE: Router candidates to measure
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
       - name: Look for new models and moved versions
         shell: bash  # with pipefail, so a failed lookup fails the step despite the tee
         run: uv run --no-project --with pyyaml python scripts/check_candidates.py | tee candidates.md

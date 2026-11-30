@@ -20,7 +20,7 @@ What changed in Trivium, newest first. Dates are the day the change was pushed t
   `transformers` to 5.24, `laya` to 0.3.29. The `torch` extra needs `torch>=2.13` and
   `accelerate>=1.15`. `llama-cpp-python` stays pinned at 0.3.35 and `laya` below 0.4, because the
   measured routing depends on them.
-- **CI actions, 2026-11-30:** `actions/checkout` v7 and `astral-sh/setup-uv` v10, which run on
+- **CI actions, 2026-11-30:** `actions/checkout` v7 and `astral-sh/setup-uv` v10.4.0 (it has no `v10` tag), which run on
   Node 24 instead of the deprecated Node 20.
 
 ## v0.4.0, 2026-11-29
