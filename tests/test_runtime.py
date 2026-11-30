@@ -402,7 +402,7 @@ def test_sweep_trades_fallback_for_precision():
     scored = [(None, uncertain, "codex-sol", 0.0), (None, confident, "local", 0.0)]
     rows = {floor: (right, fell, precise) for floor, right, fell, precise in cli.sweep(CFG, scored)}
     assert rows[0.0] == (1.0, 0.0, 1.0)
-    # From 0.55 the uncertain prompt falls back to claude-sonnet, which is not its label;
+    # From 0.55 the uncertain prompt falls back, which is not its label;
     # the confident one (0.95) still routes, and routes right.
     assert rows[0.6] == (0.5, 0.5, 1.0)
     assert rows[0.9] == (0.5, 0.5, 1.0)

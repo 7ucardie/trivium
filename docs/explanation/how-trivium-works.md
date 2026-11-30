@@ -39,11 +39,14 @@ prompt ─▶ evidence ─▶ router ─────────────▶ 
 | The router says | Goes to |
 |---|---|
 | trivial quick answer or short writing, no files | local Qwen3.5-4B |
-| other trivial work without files | Claude Haiku 4.5 |
+| other trivial work without files | Claude Haiku 5.5 |
 | code change, trivial or moderate | Codex gpt-6-sol |
 | code change, hard | Codex gpt-6-astra |
-| design, hard | Claude Fable 5.1 |
 | anything else hard | Claude Opus 5.5 |
-| everything else, or the router is unsure | Claude Sonnet 5 |
+| other trivial work with files | Claude Haiku 5.5 |
+| everything else (moderate work) | Claude Sonnet 5.5 |
+| the router fails (or is unsure, with a confidence floor set) | Claude Opus 5.5: rather too strong than too weak |
+
+Claude Fable 5.2 is in no rule; it is rarely needed. Reach it with `ask --to claude-fable`.
 
 Every model name, rule, question and threshold lives in `targets.yaml`. A new model is a config edit.

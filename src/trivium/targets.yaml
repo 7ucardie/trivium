@@ -120,12 +120,12 @@ rules:
     to: codex-sol
   - when: {kind: code_change, difficulty: hard}
     to: codex-astra
-  - when: {kind: design, difficulty: hard}
-    to: claude-fable
   - when: {difficulty: hard}
     to: claude-opus
   - when: {difficulty: trivial}
     to: claude-haiku
 
+# claude-fable is in no rule: it is rarely needed. Reach it with `ask --to claude-fable`.
+
 default: claude-sonnet    # no rule matched
-fallback: claude-sonnet   # router unsure
+fallback: claude-opus     # router down, or unsure below a min_confidence floor: rather too strong than too weak

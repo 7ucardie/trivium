@@ -2,6 +2,15 @@
 
 What changed in Trivium, newest first. Dates are the day the change was pushed to `main`.
 
+## Unreleased (after v0.5.0)
+
+### Changed
+
+- **Rules, 2026-11-30:** `claude-fable` is in no rule any more (it was `design, hard`); those prompts
+  go to `claude-opus`, and Fable is reached with `ask --to claude-fable`. The fallback is
+  `claude-opus` instead of `claude-sonnet`: rather too strong than too weak. It is used when the router
+  fails, or is unsure with a confidence floor or `ask_when_unsure` set; shipped, neither is set. A config of your own keeps its rules. See `evals/results/2026-11-30-rules.md`.
+
 ## v0.5.0, 2026-11-30
 
 ### Added

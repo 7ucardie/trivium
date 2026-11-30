@@ -17,7 +17,7 @@ def answers(kind, difficulty, tools, p=0.9):
     (("code_change", "moderate", "workspace"), "codex-sol"),
     (("code_change", "trivial", "workspace"), "codex-sol"),
     (("code_change", "hard", "workspace"), "codex-astra"),
-    (("design", "hard", "none"), "claude-fable"),
+    (("design", "hard", "none"), "claude-opus"),  # Fable is in no rule; ask --to claude-fable
     (("debugging", "hard", "workspace"), "claude-opus"),
     (("review", "trivial", "workspace"), "claude-haiku"),
     (("review", "moderate", "workspace"), "claude-sonnet"),

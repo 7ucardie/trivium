@@ -93,7 +93,9 @@ chance can produce on this set. Details:
 
 [Kev-4B](https://huggingface.co/ggml-org/Kev-4B-GGUF) starts the same way (`-m Kev-4B-Q4_K_M.gguf`).
 On its own it routes worse (67.5%), but with a correction model fitted on its scores it routed 82.0%
-right, the best of the models measured, at 5.7 s per prompt. Use it with the correction model:
+right at 5.7 s per prompt. Qwen3.5-4B with its own correction model is as good (within 0.2 to 1.3
+points on the same rules: [2026-11-30-rules.md](../../evals/results/2026-11-30-rules.md)), so Kev-4B
+is an option, not an upgrade. Use it with the correction model:
 
 ```sh
 ask correct evals/scores/kev-4b-systemone-q4.jsonl --backend systemone --write
