@@ -1,6 +1,6 @@
 [project]
 name = "trivium"
-version = "0.4.0"
+version = "0.5.0"
 description = "A local System-1 router that sends each prompt to the right model: a local Qwen, Claude Code, or Codex."
 readme = "README.md"
 license = "MIT"
@@ -27,7 +27,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # router.runtime: torch, for CUDA GPUs (and Apple GPUs through MPS).
-torch = ["torch>=2.10", "accelerate>=1.12"]
+torch = ["torch>=2.13", "accelerate>=1.15"]
 # router.runtime: llamacpp, CPU scoring from a local GGUF file.
 llamacpp = ["llama-cpp-python==0.3.35", "numpy>=2"]
 # router.backend: laya.

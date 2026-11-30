@@ -2,7 +2,7 @@
 
 What changed in Trivium, newest first. Dates are the day the change was pushed to `main`.
 
-## Unreleased (after v0.4.0)
+## v0.5.0, 2026-11-30
 
 ### Added
 
@@ -13,6 +13,15 @@ What changed in Trivium, newest first. Dates are the day the change was pushed t
 - **Kev-4B and Kev-9B measured, 2026-11-30:** on the 255 labelled prompts, Kev-4B through the
   `systemone` backend with a correction model routes 82.0% to the right target (Qwen3.5-4B: 78.8%).
   The shipped default stays semif with Qwen3.5-4B; see `evals/results/2026-11-29-kev.md`.
+
+### Changed
+
+- **Dependencies, 2026-11-30:** the lockfile is upgraded, among others `huggingface-hub` 1.31 to 2.5,
+  `transformers` to 5.24, `laya` to 0.3.29. The `torch` extra needs `torch>=2.13` and
+  `accelerate>=1.15`. `llama-cpp-python` stays pinned at 0.3.35 and `laya` below 0.4, because the
+  measured routing depends on them.
+- **CI actions, 2026-11-30:** `actions/checkout` v7 and `astral-sh/setup-uv` v10, which run on
+  Node 24 instead of the deprecated Node 20.
 
 ## v0.4.0, 2026-11-29
 
