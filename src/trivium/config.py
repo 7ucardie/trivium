@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import sys
 from importlib.resources import files
 from pathlib import Path
 
@@ -125,8 +127,20 @@ def correction_path() -> Path:
     return USER_CONFIG.parent / "correction.json"
 
 
+def measured_router(cfg: dict, backend: str) -> dict:
+    """What a correction model's scores depend on: the router, its weights and the question wording."""
+    r = cfg["router"]
+    return {"backend": backend, "runtime": r.get("runtime", "mlx"), "model": r.get("model"),
+            "revision": r.get("revision"), "gguf": r.get("gguf"), "gguf_repo": r.get("gguf_repo"),
+            "questions": hashlib.sha256(json.dumps(cfg["questions"], sort_keys=True).encode()).hexdigest()[:16]}
+
+
+_warned: set = set()
+
+
 def correction(cfg: dict, backend: str) -> dict | None:
-    """The fitted correction model for this backend when router.correction is on, else None."""
+    """The correction model for this backend when router.correction is on: your own fit
+    (`ask correct --write`) first, else the shipped one if this is the router it was measured on."""
     if not cfg["router"].get("correction"):
         return None
     from . import correct
@@ -134,8 +148,17 @@ def correction(cfg: dict, backend: str) -> dict | None:
     path = correction_path()
     model = (json.loads(path.read_text()) if path.exists() else {}).get(backend)
     if not model:
-        raise ValueError(f"router.correction is on but {path} has no model for the {backend} router; "
-                         "fit one with `ask correct <labelled prompts> --write`")
+        path = "the shipped correction model"
+        shipped = json.loads((files("trivium") / "correction.json").read_text()).get(backend)
+        # Scores of another runtime, model or question wording differ: never apply it there.
+        if shipped and shipped["fitted_for"] == measured_router(cfg, backend):
+            model = shipped
+    if not model:
+        if backend not in _warned:
+            _warned.add(backend)
+            print(f"trivium: router.correction is on, but no correction model fits this {backend} router; "
+                  "routing uncorrected. Fit one with `ask correct <labelled prompts> --write`", file=sys.stderr)
+        return None
     if model["layout"] != correct.layout(cfg["questions"]):
         raise ValueError(f"the correction model in {path} was fitted for other questions or options; "
                          "fit it again with `ask correct <labelled prompts> --write`")

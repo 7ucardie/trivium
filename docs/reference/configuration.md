@@ -18,7 +18,8 @@ runtime. Rules, calibration and option weights are applied after the cache, so c
 clearing; `ask eval` and `ask calibrate` never use it.
 
 `router.correction: true` applies the correction model saved by `ask correct --write`, instead of the
-option weights and the temperatures. It ships off; see [Correction model](../how-to/calibrate.md#correction-model).
+option weights and the temperatures. It ships on, with a fitted model that only fits the `llamacpp`
+runtime with the shipped Q4_K_M GGUF; see [Correction model](../how-to/calibrate.md#correction-model).
 
 If the router fails (the model server is down, a System One server does not answer in time), the prompt
 goes to the `fallback` target and the decision says "router failed" with the cause. `ask eval`,

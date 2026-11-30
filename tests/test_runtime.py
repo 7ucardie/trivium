@@ -514,6 +514,7 @@ def test_correction_learns_what_the_router_gets_wrong():
 
 def test_correct_writes_a_model_and_route_uses_it(fake_cli, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("TRIVIUM_CORRECTION", str(tmp_path / "correction.json"))
+    monkeypatch.setattr(config, "_warned", set())  # the warning is printed once per process
     rows = [{"prompt": f"p{i}", "split": "test" if i % 4 == 0 else None, "probs": _scores(p),
              "expect": {"kind": "code_change", "difficulty": "moderate" if p >= 0.3 else "trivial",
                         "tools": "workspace"}}
@@ -526,18 +527,42 @@ def test_correct_writes_a_model_and_route_uses_it(fake_cli, tmp_path, monkeypatc
     assert "fitted on 18 prompts" in out and "on the 6 prompts" in out and "Saved to" in out
     assert engine.calls == []  # rows that carry scores are not routed again
 
-    off = config.load(config.config_path())
-    assert config.correction(off, "semif") is None  # ships off
-    on = {**off, "router": {**off["router"], "correction": True}}
+    on = config.load(config.config_path())
+    off = {**on, "router": {**on["router"], "correction": False}}
+    assert config.correction(off, "semif") is None
     assert cli.answers_for(on, "semif", _scores(0.4))["difficulty"]["choice"] == "moderate"
     assert cli.answers_for(off, "semif", _scores(0.4))["difficulty"]["choice"] == "trivial"
     decision, _ = cli.route(on, engine, "what does 409 mean", None, "semif")
     assert set(decision.scores) == set(CFG["questions"])  # the raw scores stay available for the log
-    with pytest.raises(ValueError, match="no model for the laya router"):
-        config.correction(on, "laya")
+    assert config.correction(on, "laya") is None  # no model for this router: uncorrected, with a warning
+    assert "no correction model fits this laya router" in capsys.readouterr().err
     other = {**on, "questions": {**on["questions"], "tools": {"question": "?", "options": {"a": "a", "b": "b"}}}}
     with pytest.raises(ValueError, match="other questions"):
         config.correction(other, "semif")
+
+
+def test_the_shipped_correction_model_only_fits_the_router_it_was_measured_on(monkeypatch, tmp_path):
+    import copy
+
+    monkeypatch.setenv("TRIVIUM_CORRECTION", str(tmp_path / "none.json"))
+    shipped = config.load(config.config_path())
+    assert shipped["router"]["correction"] is True  # ships on
+    llama = copy.deepcopy(shipped)
+    llama["router"]["runtime"] = "llamacpp"
+    model = config.correction(llama, "semif")
+    assert model and model["fitted_for"]["runtime"] == "llamacpp" and model["prompts"] == 227
+    # The default runtime (mlx, bf16) was never measured: no correction, and no error.
+    assert config.correction(shipped, "semif") is None
+    for change in ({"gguf": "my.gguf"}, {"model": "Qwen/Qwen3.5-9B"},
+                   {"gguf_repo": {**llama["router"]["gguf_repo"], "revision": "0" * 40}}):
+        assert config.correction({**llama, "router": {**llama["router"], **change}}, "semif") is None
+    reworded = copy.deepcopy(llama)
+    reworded["questions"]["tools"]["question"] += " Answer carefully."
+    assert config.correction(reworded, "semif") is None
+    # Your own fit wins, for any runtime.
+    own = {**model, "fitted_for": None, "prompts": 5}
+    (tmp_path / "none.json").write_text(json.dumps({"semif": own}))
+    assert config.correction(shipped, "semif")["prompts"] == 5
 
 
 def test_export_keeps_the_raw_scores():

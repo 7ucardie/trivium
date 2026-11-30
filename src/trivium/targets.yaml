@@ -13,7 +13,9 @@ router:
   terminal_app: Terminal   # the dashboard's "Open in Terminal" uses this app (e.g. iTerm)
   allowed_origins: []      # other dashboards that may call the API from the browser, e.g. http://localhost:3000
   cache: false            # true: keep the router's scores on disk and reuse them for an identical prompt in the same repo
-  correction: false       # true: use the model fitted by `ask correct --write` instead of weights and temperatures
+  # true: a correction model replaces weights and temperatures. Your own (`ask correct --write`) if you
+  # fitted one, else the shipped one, which only fits the llamacpp runtime with the Q4_K_M GGUF below.
+  correction: true
   ask_when_unsure: false  # true: when the router is unsure, offer the likeliest targets instead of the fallback
   # mlx: Apple Silicon (default). torch: CUDA or Apple MPS (`uv sync --extra torch`).
   # llamacpp: CPU from a GGUF file, decides only (`uv sync --extra llamacpp`).

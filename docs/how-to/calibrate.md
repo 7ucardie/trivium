@@ -77,7 +77,11 @@ router:
   Fit on scores from the router you run, and fit again after changing the questions or their options;
   Trivium refuses a model fitted for other questions.
 
-It ships off, and no fitted model is bundled. On the 255 labelled prompts, scored by Qwen3.5-4B on
+It ships on, with one fitted model bundled: Qwen3.5-4B on `llamacpp` with the shipped Q4_K_M GGUF, fitted
+on the 227 rows of `evals/scores/qwen3.5-4b-llamacpp-q4.jsonl` without `"split": "test"`. Trivium uses it
+only when your router is exactly that one (backend, runtime, model, GGUF and question wording); your own
+fit always wins. On any other router, including the default `mlx` runtime, which was never measured with a
+correction model, it routes uncorrected and says so once. On the 255 labelled prompts, scored by Qwen3.5-4B on
 `llamacpp`, the model routed 79% to the right target against 72% without it (5-fold cross-validation),
 and 24 of the 28 held-out prompts against 19. Those are prompts written for the evaluation, not prompts
 from real use. Details: [evals/results/2026-11-17-correction-model.md](../../evals/results/2026-11-17-correction-model.md).

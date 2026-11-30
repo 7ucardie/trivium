@@ -346,7 +346,7 @@ def cmd_eval(argv: list[str]) -> int:
     n = len(rows)
     times = sorted(t for *_, t in scored)
     print(f"{n} prompts{f' ({args.split})' if args.split else ''} · router {engine.metadata['source']}"
-          + (" · corrected" if cfg["router"].get("correction") else " · calibrated" if temps else ""))
+          + (" · corrected" if config.correction(cfg, name) else " · calibrated" if temps else ""))
     for q, h in hits.items():
         print(f"  {q:<11} {h / n:6.1%}")
     print(f"  {'target':<11} {targets_hit / n:6.1%}   (same target as the labels would route to)")

@@ -6,6 +6,12 @@ What changed in Trivium, newest first. Dates are the day the change was pushed t
 
 ### Changed
 
+- **Correction model on by default, 2026-11-30:** `router.correction` ships `true`, with a fitted model
+  for Qwen3.5-4B on `llamacpp` (the shipped Q4_K_M GGUF), the router it was measured on. It is used only
+  for exactly that router; your own `ask correct --write` wins. On `mlx` (the default on a Mac) and any
+  other router it routes uncorrected and says so once, instead of stopping with an error. A config of
+  your own keeps its setting.
+
 - **Rules, 2026-11-30:** `claude-fable` is in no rule any more (it was `design, hard`); those prompts
   go to `claude-opus`, and Fable is reached with `ask --to claude-fable`. The fallback is
   `claude-opus` instead of `claude-sonnet`: rather too strong than too weak. It is used when the router
