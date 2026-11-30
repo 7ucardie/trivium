@@ -125,3 +125,31 @@ def test_update_models_picks_the_newest_of_the_same_family():
     # The shipped config is one this script can read: every Claude target is found.
     shipped = um.CONFIG.read_text(encoding="utf-8")
     assert len(um.TARGET.findall(shipped)) == 4
+
+
+def test_check_candidates_reports_only_unmeasured_router_sized_models():
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "check_candidates", Path(__file__).parent.parent / "scripts" / "check_candidates.py")
+    cc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cc)
+    qwen = dict(cc.SOURCES)["Qwen"]
+    listing = [{"id": i, "createdAt": "2027-01-02T00:00:00Z"} for i in (
+        "Qwen/Qwen3.8-4B",          # new and small: report
+        "Qwen/Qwen3.5-4B",          # measured
+        "Qwen/Qwen3.8-27B",         # too big for a CPU router
+        "Qwen/Qwen3.8-0.8B",        # too small
+        "Qwen/Qwen3.8-4B-Base",     # not a chat model
+        "Qwen/Qwen-Drive-1.0-4B",   # another product line
+        "Qwen/SAE-Res-Qwen3.5-9B-Base-W64K-L0_100",
+    )]
+    assert cc.new_models("Qwen", qwen, listing) == [
+        "- [Qwen/Qwen3.8-4B](https://huggingface.co/Qwen/Qwen3.8-4B), published 2027-01-02"]
+    h2o = [{"id": "h2oai/h2o-lightning-e4b"}, {"id": "h2oai/h2o-lightning-31b"}, {"id": "h2oai/h2o-lightning-4b"}]
+    assert [line.split("]")[0] for line in cc.new_models("h2oai", dict(cc.SOURCES)["h2oai"], h2o)] == [
+        "- [h2oai/h2o-lightning-e4b"]
+    assert cc.moved("semif", "1f2dea3e", "1f2dea3e25379f9d", "link") == []   # a short and a full hash of one commit
+    assert "`23cf1f39fc95`" in cc.moved("semif", "1f2dea3e2537", "23cf1f39fc9534fe", "link")[0]
+    assert cc.newer("0.3.35", "0.3.38") and cc.newer("0.4", "0.5.6") and not cc.newer("0.3.35", "0.3.9")

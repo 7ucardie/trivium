@@ -90,3 +90,14 @@ On the 255 labelled prompts h2o-lightning-4b routed 75.7% to the right target ag
 Qwen3.5-4B through semif, at about the same time per prompt on a CPU. The difference is within what
 chance can produce on this set. Details:
 [evals/results/2026-11-17-model-comparison.md](../../evals/results/2026-11-17-model-comparison.md).
+
+[Kev-4B](https://huggingface.co/ggml-org/Kev-4B-GGUF) starts the same way (`-m Kev-4B-Q4_K_M.gguf`).
+On its own it routes worse (67.5%), but with a correction model fitted on its scores it routed 82.0%
+right, the best of the models measured, at 5.7 s per prompt. Use it with the correction model:
+
+```sh
+ask correct evals/scores/kev-4b-systemone-q4.jsonl --backend systemone --write
+# targets.yaml: router.correction: true
+```
+
+Details: [evals/results/2026-11-29-kev.md](../../evals/results/2026-11-29-kev.md).

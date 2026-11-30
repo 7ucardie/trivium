@@ -2,6 +2,18 @@
 
 What changed in Trivium, newest first. Dates are the day the change was pushed to `main`.
 
+## Unreleased (after v0.4.0)
+
+### Added
+
+- **Weekly check for router candidates, 2026-11-29:** the workflow `update-models` has a second job
+  that lists new small models (Qwen, h2o-lightning, Kev, Jev; 2B to 12B) nobody has measured, and pinned
+  versions that moved (Qwen and Laya weights, semif, `llama-cpp-python`, `laya`), in one issue titled
+  "Router candidates to measure". It changes nothing: a router model is only swapped after measuring.
+- **Kev-4B and Kev-9B measured, 2026-11-30:** on the 255 labelled prompts, Kev-4B through the
+  `systemone` backend with a correction model routes 82.0% to the right target (Qwen3.5-4B: 78.8%).
+  The shipped default stays semif with Qwen3.5-4B; see `evals/results/2026-11-29-kev.md`.
+
 ## v0.4.0, 2026-11-29
 
 ### Added

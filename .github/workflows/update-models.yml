@@ -1,22 +1,24 @@
 name: update-models
 
-# Every Monday: look up the newest Claude models and open a pull request when the shipped config is
-# behind. Needs the repository secret ANTHROPIC_API_KEY, and the repository setting "Allow GitHub
-# Actions to create and approve pull requests" (Settings > Actions > General).
+# Every Monday, two jobs that do not depend on each other:
+#   update      looks up the newest Claude models and opens a pull request when the shipped config is
+#               behind. Needs the repository secret ANTHROPIC_API_KEY, and the repository setting "Allow
+#               GitHub Actions to create and approve pull requests" (Settings > Actions > General).
+#   candidates  lists new small router models (Qwen, h2o-lightning, Kev, Jev) and pinned versions that
+#               moved (Qwen and Laya weights, semif, llama-cpp-python, laya) in one issue. Needs nothing.
 on:
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
-
-permissions:
-  contents: write
-  pull-requests: write
 
 concurrency: update-models
 
 jobs:
   update:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -56,4 +58,44 @@ jobs:
           else
             gh pr create --base main --head update-models \
               --title "Update the Claude models in the shipped config" --body-file body.md
+          fi
+
+  candidates:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: Router candidates to measure
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Look for new models and moved versions
+        shell: bash  # with pipefail, so a failed lookup fails the step despite the tee
+        run: uv run --no-project --with pyyaml python scripts/check_candidates.py | tee candidates.md
+      # Also after a failed lookup: what the other sources said is still worth showing.
+      - name: Open or refresh the issue
+        if: always()
+        run: |
+          if [ ! -s candidates.md ]; then
+            echo "No news."
+            exit 0
+          fi
+          mark="<!-- $(sha256sum candidates.md | cut -c1-16) -->"
+          {
+            echo "The weekly check found the following. Nothing has been changed: a router model or a"
+            echo "pinned version is only swapped after measuring it on the labelled prompts, see"
+            echo "[Measure the router](https://github.com/${{ github.repository }}/blob/main/docs/how-to/measure-the-router.md)."
+            echo "Once a model is measured, add it to \`KNOWN\` in \`scripts/check_candidates.py\`."
+            echo
+            cat candidates.md
+            echo "$mark"
+          } > body.md
+          number=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            gh issue create --title "$TITLE" --body-file body.md
+          elif ! gh issue view "$number" --json body --jq .body | grep -qF -- "$mark"; then
+            gh issue edit "$number" --body-file body.md
+            gh issue comment "$number" --body "The list changed, see the description."
           fi

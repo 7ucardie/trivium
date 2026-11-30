@@ -58,3 +58,12 @@ same rules, confidence thresholds off, on an Apple M5 Pro (full write-up in
 question wording was tuned on this set with semif, which favours semif. The two hybrid rows are
 history: on the larger set the hybrid did worse than semif and it was removed on 2026-11-24 (see
 [Backends](../reference/runtimes-and-backends.md#backends)).
+
+## Weekly check for new candidates
+
+The workflow `update-models` runs every Monday and keeps one issue, "Router candidates to measure". It
+lists small models (2B to 12B) from Qwen, h2o-lightning, Kev and Jev that nobody has measured, and
+pinned versions that moved: the Qwen and Laya weights, semif, `llama-cpp-python` and `laya`. It changes
+nothing. To act on an entry, measure it with `ask eval` on the labelled prompts, write the result to
+`evals/results`, and add the model to `KNOWN` in `scripts/check_candidates.py` so it leaves the list.
+Run the check by hand with `uv run --no-project --with pyyaml python scripts/check_candidates.py`.
