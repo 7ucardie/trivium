@@ -28,7 +28,7 @@ import os
 import sys
 import time
 
-from . import config, guard, launch, log, policy, server, state
+from . import config, guard, launch, log, policy, sensitivity, server, state
 from .server import Remote
 
 BACKENDS = config.BACKENDS
@@ -55,7 +55,11 @@ def load_engine(cfg: dict, name: str):
 def backend(cfg: dict, name: str | None = None):
     """The warm server if it is up and runs the backend asked for, else load in-process."""
     name = backend_name(cfg, name)
-    remote = Remote(cfg["router"]["port"])
+    url = cfg["router"].get("url")
+    remote = Remote(cfg["router"]["port"], url)
+    if url and not remote.alive():
+        print(f"trivium: the router at {url} does not answer; trying the one on this machine", file=sys.stderr)
+        remote = Remote(cfg["router"]["port"])
     if remote.alive():
         if remote.backend == name:
             return remote
@@ -203,6 +207,17 @@ def run(argv: list[str]) -> int:
     no_local = args.no_local or not config.answers_locally(cfg)
     if no_local and cfg["targets"][decision.target]["vendor"] == "local":
         decision.target = policy.via(cfg, decision.target, "claude")
+    decision.target, down = launch.reachable(cfg, decision.target)
+    if down:
+        decision.reason += f"; {down}"
+    try:  # a target picked by hand is never swapped quietly
+        decision.target, note = sensitivity.enforce(cfg, prompt, decision.target,
+                                                    allow_local=not no_local, reroute=not (args.to or picked))
+    except guard.Blocked as error:
+        print(f"trivium: blocked: {error}", file=sys.stderr)
+        return 2
+    if note:
+        decision.reason += f"; {note}"
 
     if args.json:
         target = cfg["targets"][decision.target]
@@ -227,13 +242,13 @@ def run(argv: list[str]) -> int:
         return 0
 
     target = cfg["targets"][decision.target]
-    if target["vendor"] == "local" or args.one_shot:
+    if target["vendor"] == "local" or args.one_shot or launch.direct(target, decision.answers):
         # One-shot answers stream through the CLIs' JSON events, so a model that thinks for a while
         # shows what it is doing instead of printing nothing until it is done.
         from . import repl, session
 
         router = session.Router(cfg=cfg, engine=engine)
-        got = repl.print_events(router.one_shot(decision.target, prompt, cwd))
+        got = repl.print_events(router.one_shot(decision.target, prompt, cwd, decision.answers))
         return 0 if got else 1
     cmd = launch.argv(target, prompt, one_shot=False)
     try:

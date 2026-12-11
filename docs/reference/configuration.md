@@ -43,6 +43,66 @@ curl -X POST http://127.0.0.1:8765/api/targets \\
 - The overrides win over `targets.yaml`. To go back, delete the entry or the file and restart the server.
 - Trivium does not check that the model exists; a wrong name fails when `claude` or `codex` starts.
 
+## A model on another machine (Splash)
+
+A `claude` target with a `base_url` opens Claude Code against that Anthropic-compatible server
+instead of Anthropic. This lets a Trivium host without a GPU, such as an agent platform, send prompts
+to a big model on your Mac through [Splash](https://github.com/incoai/splash). On the Mac:
+
+```sh
+splash serve --model unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M --host 0.0.0.0 --allowed-host mymac.local --api-key KEY
+```
+
+On the Trivium host, set `SPLASH_API_KEY=KEY` in the environment of `ask serve` and `ask`, then add the target and point a rule at it:
+
+```yaml
+targets:
+  splash: {vendor: claude, tier: local, model: "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M", base_url: "http://mymac.local:8000", context: 131072, fallback: claude-haiku, clearance: confidential}
+rules:
+  - when: {kind: [quick_answer, writing], difficulty: trivial, tools: none}
+    to: splash
+```
+
+- `model` is the name the Splash server was started with. Claude Code's background and subagent calls use it too.
+- `context` is the server's context window in tokens, so Claude Code compacts before it overflows.
+  A trailing `/v1` on `base_url` is fine; Claude Code adds `/v1/messages` itself.
+- `api_key_env` names another variable for the key (default `SPLASH_API_KEY`). The key goes into
+  a settings file next to your config (`server-*.json`, readable by you only), never onto the command line.
+- The auth token sent to the server replaces your claude.ai login, so the login never goes to the Mac.
+- Splash speaks plain HTTP. Keep it on a network you trust (LAN, Tailscale or a VPN), not the internet.
+- `fallback` names the target to use when the server does not answer `GET /health` within two seconds,
+  for a Mac that is asleep or off. The decision says so. Without `fallback`, Trivium does not check, and
+  Claude Code fails when it starts. A pick from the dashboard's alternatives is not checked.
+
+## The router on another machine
+
+A host without a GPU, such as an agent platform, can use the router on your Mac instead of running
+it on its own CPU, which takes several seconds a prompt.
+
+On the Mac, in its config, name the host names other machines reach it by, then run `ask serve`:
+
+```yaml
+router:
+  remote_hosts: [mymac.tailnet.ts.net]   # requests to this name need the token
+```
+
+On the other host:
+
+```yaml
+router:
+  url: http://mymac.tailnet.ts.net:8765
+```
+
+and set `TRIVIUM_ROUTER_TOKEN` to the output of `ask token` on the Mac.
+
+- With `remote_hosts`, `ask serve` listens on every interface, not only 127.0.0.1. A request that
+  names one of those hosts gets `/health`, `/route` and `/generate` only, and `/route` and `/generate`
+  need the token. The dashboard and `/api`, which start `claude` and `codex`, stay local to the Mac.
+- Plain HTTP: keep it on a network you trust, such as a tailnet.
+- When the Mac does not answer, `ask` uses a router on its own machine, warm or loaded in-process.
+- Corrections are fitted to one model on one runtime. Run the same runtime and model on the Mac as
+  the correction model was fitted on (for example `llamacpp` with the same GGUF), or fit a new one.
+
 ## Guard
 
 Before a prompt goes to the router, the decision log or a model, Trivium checks it for four kinds of
@@ -85,6 +145,41 @@ What it does not do:
   `secrets: warn` for that session.
 
 On the 255 bundled prompts, none of which holds a secret, the guard flags none.
+
+## Sensitivity
+
+Keeps a sensitive prompt away from a model that is not cleared for it. Off until the `sensitivity`
+block exists; the shipped config has it commented out.
+
+```yaml
+sensitivity:
+  levels: [public, internal, confidential]          # lowest to highest
+  words:
+    confidential: [salary, "customer data", patient]
+    internal: [roadmap, "project nightingale"]
+  from_guard: {secrets: confidential, personal: confidential}
+  on_exceed: reroute                                # or block
+targets:
+  local:         {vendor: local,  tier: local, model: Qwen/Qwen3.5-4B,  clearance: confidential}
+  claude-sonnet: {vendor: claude, tier: mid,   model: claude-sonnet-5-5, clearance: internal}
+```
+
+- **Level of a prompt:** the highest level of any listed word it contains (whole words, any case) or of any
+  guard finding named in `from_guard`. The guard's own action does not matter: a secret that is
+  redacted still counts, and one that is only warned about is still caught.
+- **Clearance of a target:** the highest level it may receive. A target without `clearance` gets the
+  lowest level, so a target you add later receives only public prompts until you say otherwise.
+- **The router's pick** that is not cleared goes to the nearest cleared target (same tier, else a stronger
+  one, else a weaker one) and the reason says so. With `on_exceed: block`, or when no cleared target can
+  answer (for instance the local model cannot generate on `llamacpp`), `ask` exits with code 2 and the
+  API answers 400.
+- **A target you pick** (`--to`, `--ask`, the dashboard) is blocked, never swapped quietly.
+- **The dashboard** offers only cleared targets as alternatives.
+
+What it does not do: it knows your words and the guard's shapes, not meaning, so an unlisted
+codename passes. It reads the prompt only, not the files Claude Code or Codex open later. The
+`systemone` router backend sends the prompt to the URL you set, and that server is not a target with a
+clearance.
 
 Wording is the biggest lever. Questions ask what the text *says*, not what to do, and every option
 has a description. Changing the difficulty question from "How demanding is the work?" to "How much
