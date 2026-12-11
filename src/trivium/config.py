@@ -190,6 +190,12 @@ def validate(cfg: dict) -> None:
         raise ValueError(f"router.backend: {removed}")
     if cfg["router"].get("backend", "semif") not in BACKENDS:
         raise ValueError(f"router.backend must be one of {BACKENDS}")
+    url = cfg["router"].get("url")
+    if url is not None and not re.fullmatch(r"https?://[^\s/\"']+(:\d+)?/?", str(url)):
+        raise ValueError("router.url must be the root of a router on another machine, e.g. http://mymac.local:8765")
+    hosts = cfg["router"].get("remote_hosts") or []
+    if not (isinstance(hosts, list) and all(isinstance(h, str) and re.fullmatch(r"[A-Za-z0-9.-]+", h) for h in hosts)):
+        raise ValueError("router.remote_hosts must be a list of host names, e.g. [mymac.tailnet.ts.net]")
     if cfg["router"].get("runtime", "mlx") not in RUNTIMES:
         raise ValueError(f"router.runtime must be one of {RUNTIMES}")
     for backend, temps in (cfg.get("calibration") or {}).items():
@@ -208,6 +214,10 @@ def validate(cfg: dict) -> None:
             raise ValueError(f"target {name}: vendor must be one of {sorted(VENDORS)}")
         if not t.get("model") or not t.get("tier"):
             raise ValueError(f"target {name}: needs model and tier")
+        if "base_url" in t and not (t["vendor"] == "claude" and re.fullmatch(r"https?://[^\s\"']+", str(t["base_url"]))):
+            raise ValueError(f"target {name}: base_url needs vendor claude and an http(s) URL, e.g. http://mymac.local:8000")
+        if "fallback" in t and not ("base_url" in t and t["fallback"] in targets and "base_url" not in targets[t["fallback"]]):
+            raise ValueError(f"target {name}: fallback needs a base_url here and a target without one, e.g. claude-haiku")
     for key in ("default", "fallback"):
         if cfg[key] not in targets:
             raise ValueError(f"{key}: unknown target {cfg[key]!r}")
@@ -231,6 +241,21 @@ def validate(cfg: dict) -> None:
     for category, action in (cfg.get("guard") or {}).items():
         if category not in DEFAULTS or action not in ACTIONS:
             raise ValueError(f"guard.{category}: needs one of {sorted(DEFAULTS)} and one of {ACTIONS}")
+    if s := cfg.get("sensitivity"):
+        levels = s.get("levels")
+        if not (isinstance(levels, list) and len(levels) >= 2 and len(set(levels)) == len(levels)):
+            raise ValueError("sensitivity.levels: needs two or more different names, lowest first")
+        for name in s.get("words") or {}:
+            if name not in levels:
+                raise ValueError(f"sensitivity.words: {name!r} is not one of {levels}")
+        for category, name in (s.get("from_guard") or {}).items():
+            if category not in DEFAULTS or name not in levels:
+                raise ValueError(f"sensitivity.from_guard.{category}: needs a guard category and one of {levels}")
+        if s.get("on_exceed", "reroute") not in ("reroute", "block"):
+            raise ValueError("sensitivity.on_exceed must be reroute or block")
+        for name, t in targets.items():
+            if t.get("clearance", levels[0]) not in levels:
+                raise ValueError(f"target {name}: clearance must be one of {levels}")
     for qid in cfg.get("min_confidence", {}):
         if qid not in questions:
             raise ValueError(f"min_confidence: unknown question {qid!r}")

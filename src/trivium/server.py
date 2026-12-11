@@ -13,6 +13,8 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
+from . import security
+
 HOST = "127.0.0.1"
 
 
@@ -31,6 +33,10 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
     stats_lock = threading.Lock()
     api_token = security.token()
     extra_origins = cfg["router"].get("allowed_origins") or []
+    # Names another machine may reach this router by (router.remote_hosts), for `ask` on a host without
+    # a GPU. Those requests get the router alone, with the token: never the dashboard or /api, which
+    # start claude and codex on this machine.
+    remote_hosts = cfg["router"].get("remote_hosts") or []
     decisions: OrderedDict[str, dict] = OrderedDict()  # decisions made through the API, by id
 
     def count(key: str, ms: float | None = None) -> None:
@@ -70,7 +76,15 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
             length = int(self.headers.get("Content-Length") or 0)
             return json.loads(self.rfile.read(length) or b"{}")
 
-        def _allowed(self, api: bool) -> bool:
+        def _allowed(self, api: bool, path: str = "") -> bool:
+            if self.headers.get("Host") in {f"{h}:{self.server.server_address[1]}" for h in remote_hosts}:
+                if path not in ("/health", "/route", "/generate"):
+                    self._json(403, {"error": "over the network only /health, /route and /generate"})
+                    return False
+                if path != "/health" and not security.token_ok(self.headers.get(security.TOKEN_HEADER), api_token):
+                    self._json(401, {"error": f"missing or wrong {security.TOKEN_HEADER}"})
+                    return False
+                return True
             if not security.host_ok(self.headers.get("Host"), self.server.server_address[1]):
                 self._json(403, {"error": "unexpected Host header"})
                 return False
@@ -127,7 +141,7 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
             if url.path == "/favicon.ico":
                 self.send_response(204)
                 return self.end_headers()
-            if not self._allowed(api=url.path.startswith("/api/")):
+            if not self._allowed(api=url.path.startswith("/api/"), path=url.path):
                 return
             if url.path == "/health":
                 return self._json(200, {"model": engine.metadata["source"], "backend": backend,
@@ -150,7 +164,7 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
 
         def do_POST(self):
             path = urlparse(self.path).path
-            if not self._allowed(api=path.startswith("/api/")):
+            if not self._allowed(api=path.startswith("/api/"), path=path):
                 return
             try:
                 body = self._body()
@@ -191,7 +205,7 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
                     count("generates")
                     # One JSON object per line: {"kind": "text" | "status" | "error", "text": ...}
                     events = (json.dumps({"kind": k, "text": t}) + "\n"
-                              for k, t in router.one_shot(target, d["prompt"], d["cwd"]))
+                              for k, t in router.one_shot(target, d["prompt"], d["cwd"], d.get("answers")))
                     return self._stream(events, "application/x-ndjson")
                 self._json(404, {"error": "not found"})
             except PermissionError as error:
@@ -219,7 +233,7 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
 
     # Threads, so a long one-shot answer does not block routing. The engines lock around every
     # forward pass, so the model still runs one request at a time.
-    httpd = ThreadingHTTPServer((HOST, port), Handler)
+    httpd = ThreadingHTTPServer(("0.0.0.0" if remote_hosts else HOST, port), Handler)
     httpd.daemon_threads = True
     return httpd
 
@@ -253,14 +267,16 @@ def serve(engine, port: int, backend: str = "semif") -> None:
 class Remote:
     """Same interface as Engine, over HTTP."""
 
-    def __init__(self, port: int):
-        self.base = f"http://{HOST}:{port}"
+    def __init__(self, port: int, url: str | None = None):
+        """url: a router on another machine (router.url), with the token in TRIVIUM_ROUTER_TOKEN."""
+        self.base = (url or f"http://{HOST}:{port}").rstrip("/")
+        self.token = os.environ.get("TRIVIUM_ROUTER_TOKEN") if url else None
         self.metadata = {"source": "remote"}
         self.backend = None
 
     def alive(self) -> bool:
         try:
-            with urllib.request.urlopen(f"{self.base}/health", timeout=0.5) as r:
+            with urllib.request.urlopen(f"{self.base}/health", timeout=0.5 if not self.token else 3) as r:
                 health = json.load(r)
                 self.metadata = {"source": health["model"]}
                 # Servers from before this field existed could only run semif.
@@ -272,7 +288,7 @@ class Remote:
     def _post(self, path: str, body: dict, timeout: float):
         request = urllib.request.Request(
             f"{self.base}{path}", data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", **({security.TOKEN_HEADER: self.token} if self.token else {})},
         )
         return urllib.request.urlopen(request, timeout=timeout)
 

@@ -31,6 +31,12 @@ router:
   llama_threads: null   # null = all cores
   max_prompt_chars: 2500  # the request is front-loaded; longer prompts keep head + tail
   port: 8765
+  # Optional: the router normally runs where trivium runs. To use one on another machine instead, set
+  # url to it (e.g. http://mymac.tailnet.ts.net:8765) and TRIVIUM_ROUTER_TOKEN to its `ask token`; if it
+  # does not answer, the router on this machine is used. On that other machine, list the names it is
+  # reached by in remote_hosts. See docs/reference/configuration.md#the-router-on-another-machine.
+  url: null
+  remote_hosts: []
   laya_model: convaiinnovations/laya
   laya_revision: 55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851  # weights identical to the 2026-09-23 runs
   # typed-decisions: more often right on tools than the English checkpoint (null) on the bundled set.
@@ -94,17 +100,35 @@ option_weights: {}
 # a model that was too weak. Set values here, or router.ask_when_unsure, if you prefer to be asked.
 min_confidence: {}
 
+# Keep sensitive prompts away from models that are not cleared for them. Off while this block is
+# commented out. Levels run lowest to highest; a prompt gets the highest level of anything it holds.
+# Each target's `clearance` is the highest level it may receive (unlisted: the lowest level). The
+# router's pick is rerouted to the nearest cleared target, or blocked with on_exceed: block; a target
+# you pick yourself (--to, the dashboard) is blocked. Matching is by whole word, ignoring case.
+#sensitivity:
+#  levels: [public, internal, confidential]
+#  words:
+#    confidential: [salary, "customer data", patient]
+#    internal: [roadmap, "project nightingale"]
+#  from_guard: {secrets: confidential, personal: confidential}   # what the guard finds counts too
+#  on_exceed: reroute
+
 # tier lets `--via claude|codex` swap a target for the other vendor's equivalent.
+# clearance only matters with the sensitivity block above: local keeps the data on this machine.
 targets:
-  local:          {vendor: local,  tier: local,    model: Qwen/Qwen3.5-4B}
-  claude-haiku:   {vendor: claude, tier: fast,     model: claude-haiku-5-5}
-  claude-sonnet:  {vendor: claude, tier: mid,      model: claude-sonnet-5-5}
-  claude-opus:    {vendor: claude, tier: frontier, model: claude-opus-5-5}
-  claude-fable:   {vendor: claude, tier: max,      model: claude-fable-5-2}
-  codex-luna:     {vendor: codex,  tier: fast,     model: gpt-6-luna,  effort: medium}
-  codex-sol:      {vendor: codex,  tier: mid,      model: gpt-6-sol,   effort: high}
-  codex-astra:    {vendor: codex,  tier: frontier, model: gpt-6-astra, effort: high}
-  codex-astra-max: {vendor: codex, tier: max,      model: gpt-6-astra, effort: xhigh}
+  local:          {vendor: local,  tier: local,    model: Qwen/Qwen3.5-4B, clearance: confidential}
+  claude-haiku:   {vendor: claude, tier: fast,     model: claude-haiku-5-5, clearance: internal}
+  claude-sonnet:  {vendor: claude, tier: mid,      model: claude-sonnet-5-5, clearance: internal}
+  claude-opus:    {vendor: claude, tier: frontier, model: claude-opus-5-5, clearance: internal}
+  claude-fable:   {vendor: claude, tier: max,      model: claude-fable-5-2, clearance: internal}
+  codex-luna:     {vendor: codex,  tier: fast,     model: gpt-6-luna,  effort: medium, clearance: internal}
+  codex-sol:      {vendor: codex,  tier: mid,      model: gpt-6-sol,   effort: high, clearance: internal}
+  codex-astra:    {vendor: codex,  tier: frontier, model: gpt-6-astra, effort: high, clearance: internal}
+  codex-astra-max: {vendor: codex, tier: max,      model: gpt-6-astra, effort: xhigh, clearance: internal}
+  # A model on another Mac through Splash (github.com/incoai/splash), opened in Claude Code. On the Mac:
+  #   splash serve --model <model> --host 0.0.0.0 --allowed-host mymac.local --api-key <key>
+  # Here: set SPLASH_API_KEY (or the variable in api_key_env) to that key, uncomment, and point a rule at it.
+  # splash: {vendor: claude, tier: local, model: "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M", base_url: "http://mymac.local:8000", context: 131072, fallback: claude-haiku, clearance: confidential}
   # Older Codex models, reachable with `ask --to <name>`:
   codex-5.6-sol:   {vendor: codex, tier: mid,  model: gpt-5.6-sol}
   codex-5.6-terra: {vendor: codex, tier: mid,  model: gpt-5.6-terra}

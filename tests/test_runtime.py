@@ -621,3 +621,36 @@ def test_systemone_engine_asks_the_server_and_maps_the_answers():
         SystemOneEngine({"systemone_url": "file:///etc/passwd"})
     with pytest.raises(RuntimeError, match="only decides"):
         engine.generate("hi")
+
+
+def test_router_over_the_network_needs_the_token_and_serves_only_the_router(monkeypatch, tmp_path):
+    import copy
+    import http.client
+
+    monkeypatch.setenv("TRIVIUM_TOKEN_FILE", str(tmp_path / "token"))
+    cfg = copy.deepcopy(CFG)
+    cfg["router"]["remote_hosts"] = ["mymac.tail.ts.net"]
+    httpd = server.make_server(FakeEngine({"409": QUICK}), 0, cfg=cfg)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    port = httpd.server_address[1]
+    token = (tmp_path / "token").read_text().strip()
+
+    def call(method, path, headers=None, body=None):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        c.request(method, path, body=body, headers={"Host": f"mymac.tail.ts.net:{port}",
+                                                     "Content-Type": "application/json", **(headers or {})})
+        return c.getresponse().status
+
+    route = json.dumps({"state": {"request": "409", "context": "x"}, "questions": CFG["questions"]})
+    try:
+        assert call("GET", "/health") == 200
+        assert call("POST", "/route", body=route) == 401
+        assert call("POST", "/route", {"X-Trivium-Token": token}, route) == 200
+        assert call("GET", "/", {"X-Trivium-Token": token}) == 403
+        assert call("POST", "/api/decide", {"X-Trivium-Token": token}, "{}") == 403
+        monkeypatch.setenv("TRIVIUM_ROUTER_TOKEN", token)
+        remote = server.Remote(port, f"http://127.0.0.1:{port}")  # local Host: the usual checks, token sent
+        probs, _ = remote.route({"request": "what is 409", "context": "x"}, CFG["questions"])
+        assert max(probs["kind"], key=probs["kind"].get) == "quick_answer"
+    finally:
+        httpd.shutdown()

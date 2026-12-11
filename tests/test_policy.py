@@ -1,3 +1,4 @@
+import json
 import pytest
 
 from trivium import config, launch, policy, state
@@ -69,6 +70,87 @@ def test_launch_argv():
     assert launch.argv(t["codex-sol"], "hi", one_shot=False) == [
         "codex", "-m", "gpt-6-sol", "-c", 'model_reasoning_effort="high"', "hi"]
     assert launch.argv(t["codex-luna"], "hi", one_shot=True)[:2] == ["codex", "exec"]
+
+
+def test_launch_argv_server_target(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+
+    monkeypatch.setattr(launch, "SETTINGS_DIR", tmp_path)
+    monkeypatch.setenv("SPLASH_API_KEY", "s3cret")
+    t = {"vendor": "claude", "tier": "local", "model": "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M",
+         "base_url": "http://mymac.local:8000/v1/", "context": 131072}
+    cmd = launch.argv(t, "hi", one_shot=True)
+    assert cmd[:3] == ["claude", "--model", t["model"]] and cmd[3] == "--settings" and cmd[-2:] == ["-p", "hi"]
+    assert "s3cret" not in " ".join(cmd)
+    env = json.loads(Path(cmd[4]).read_text())["env"]
+    assert env["ANTHROPIC_BASE_URL"] == "http://mymac.local:8000" and env["ANTHROPIC_AUTH_TOKEN"] == "s3cret"
+    assert env["ANTHROPIC_SMALL_FAST_MODEL"] == t["model"] and env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] == "131072"
+    bad = {**CFG, "targets": {**CFG["targets"], "x": {**t, "vendor": "codex"}}}
+    with pytest.raises(ValueError, match="base_url"):
+        config.validate(bad)
+
+
+def test_reachable_falls_back_when_server_is_down():
+    import http.server
+    import threading
+
+    class Health(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200 if self.path == "/health" else 404)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    up = http.server.HTTPServer(("127.0.0.1", 0), Health)
+    threading.Thread(target=up.serve_forever, daemon=True).start()
+    t = {"vendor": "claude", "tier": "local", "model": "m", "fallback": "claude-haiku"}
+    cfg = {**CFG, "targets": {**CFG["targets"],
+                              "up": {**t, "base_url": f"http://127.0.0.1:{up.server_port}/v1"},
+                              "down": {**t, "base_url": "http://127.0.0.1:9/v1"}}}
+    config.validate(cfg)
+    assert launch.reachable(cfg, "up") == ("up", None)
+    assert launch.reachable(cfg, "down") == ("claude-haiku", "down unreachable, fell back to claude-haiku")
+    assert launch.reachable(cfg, "claude-opus") == ("claude-opus", None)
+    up.shutdown()
+
+
+def test_server_target_answers_toolless_prompts_directly(monkeypatch):
+    import http.server
+    import threading
+
+    from trivium import session
+
+    seen = {}
+
+    class Messages(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen["path"], seen["auth"] = self.path, self.headers["authorization"]
+            seen["body"] = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            self.send_response(200)
+            self.end_headers()
+            for e in ({"type": "content_block_delta", "delta": {"type": "thinking_delta", "thinking": "hm"}},
+                      {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "409 is "}},
+                      {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Conflict"}}):
+                self.wfile.write(f"event: x\ndata: {json.dumps(e)}\n\n".encode())
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Messages)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("SPLASH_API_KEY", "k")
+    t = {"vendor": "claude", "tier": "local", "model": "qwen", "base_url": f"http://127.0.0.1:{srv.server_port}/v1"}
+    router = session.Router(cfg={**CFG, "targets": {**CFG["targets"], "splash": t}}, engine=object())
+    none, workspace = answers("quick_answer", "trivial", "none"), answers("code_change", "trivial", "workspace")
+    assert router.direct("splash", none) and not router.direct("splash", workspace)
+    assert not router.direct("claude-haiku", none) and not router.direct("splash", None)
+    events = list(router.one_shot("splash", "what is 409", ".", none))
+    assert [k for k, _ in events] == ["status", "status", "text", "text"]
+    assert "".join(x for k, x in events if k == "text") == "409 is Conflict"
+    assert seen["path"] == "/v1/messages" and seen["auth"] == "Bearer k" and seen["body"]["model"] == "qwen"
+    srv.shutdown()
 
 
 def test_state_clip_keeps_head_and_tail():

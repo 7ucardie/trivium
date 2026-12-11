@@ -2,6 +2,27 @@
 
 What changed in Trivium, newest first. Dates are the day the change was pushed to `main`.
 
+## Unreleased
+
+### Added
+
+- **The router on another machine, 2026-12-11:** `router.url` and `TRIVIUM_ROUTER_TOKEN` let `ask` use
+  the router on another machine, such as a Mac on a tailnet. On that machine, `router.remote_hosts` lets
+  `ask serve` answer those names with the token, for the router only. See
+  [Configuration](docs/reference/configuration.md#the-router-on-another-machine).
+- **Direct answers from server targets, 2026-12-11:** a prompt the router reads as needing no tools,
+  sent to a target with a `base_url`, is answered over the server's API instead of in Claude Code.
+- **Remote model targets, 2026-12-11:** a `claude` target with a `base_url` opens Claude Code against that
+  Anthropic-compatible server, such as [Splash](https://github.com/incoai/splash) on a Mac, with the key from
+  `SPLASH_API_KEY`, and a `fallback` target for when the server does not answer. The shipped config has a commented-out `splash` example. See
+  [Configuration](docs/reference/configuration.md#a-model-on-another-machine-splash).
+- **Sensitivity, 2026-12-02:** an optional `sensitivity` block (off while absent) gives prompts a level from
+  listed words and guard findings, and each target a `clearance`. A prompt only goes to a target cleared
+  for its level: the router's pick is rerouted or blocked, a manual pick is blocked. The shipped config
+  has the block commented out and sets clearances on the default targets (`local` confidential, Claude
+  and Codex internal). See [Configuration](docs/reference/configuration.md#sensitivity).
+- **How-to, 2026-12-02:** [Change a rule or the router's model](docs/how-to/change-rules-and-router.md).
+
 ## v0.6.0, 2026-11-30
 
 ### Changed
