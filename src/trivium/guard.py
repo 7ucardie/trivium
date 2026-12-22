@@ -5,7 +5,7 @@ Six kinds of findings, each with its own action in the config's `guard` block:
   hidden     invisible characters that can hide instructions in pasted text
   injection  text that poses as something other than the user's own words: chat control tokens, role
              tags and labels, claims of authority, orders to drop earlier instructions, encoded blocks
-  personal   payment card numbers, IBANs and Dutch citizen service numbers (BSN), checked by their checksum
+  personal   payment card numbers, IBANs and national identification numbers (see countries.py)
   contact    e-mail addresses and phone numbers
   custom     your own patterns, from `sensitivity.patterns` in the config
 
@@ -24,7 +24,7 @@ import os
 import re
 from pathlib import Path
 
-from . import config
+from . import config, countries
 
 ACTIONS = ["off", "warn", "redact", "local", "block"]
 DEFAULTS = {"secrets": "redact", "hidden": "redact", "injection": "warn", "personal": "warn",
@@ -81,17 +81,34 @@ INJECTION = [
 HIDDEN = re.compile("[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]+")
 
 CARD = re.compile(r"(?<![\w-])\d(?:[ -]?\d){12,18}(?![\w-])")
-# Nine digits, also written 1112.22.333. One in eleven random nine-digit numbers passes the check too.
-BSN = re.compile(r"(?<![\w.,+-])(?:\d{9}|\d{4}([. ])\d{2}\1\d{3})(?![\w-]|[.,]\d)")
 # Every part has a length limit, so a long run of letters cannot make the search slow.
 EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2,24}(?![A-Za-z0-9-])")
 # git@github.com is not a person, and icon@2x.png is a file.
 _NOT_EMAIL = re.compile(r"(?i)^git@|\.(?:png|jpe?g|gif|webp|svg)$")
-PHONE = re.compile(
-    r"(?<![\w.+-])(?:(?:\+|00)[1-9]\d{0,2}(?:[ .()-]{0,2}\d){7,12}"        # international
-    r"|0[1-9]\d{8}|06(?:[ -]\d{8}|(?:[ -]\d{2}){4})"                       # Dutch, without country code
-    r"|0[1-9]\d[ -]\d{3}[ -]?\d{2}[ -]?\d{2}|0[1-9]\d{2}[ -]\d{3}[ -]?\d{3})(?![\w-]|[.:]\d)")
-IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
+# With a country code; countries.phones finds the ones without.
+PHONE = re.compile(r"(?<![\w.+-])(?:\+|00)[1-9]\d{0,2}(?:[ .()-]{0,2}\d){7,12}(?![\w-]|[.:]\d)")
+IBAN = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{2}\d{2}(?=[ -]?[A-Za-z0-9])")
+# Every IBAN of a country has the same length.
+IBAN_LENGTH = {country: length for length, countries in {
+    15: "NO",
+    16: "BE",
+    18: "DK FI FK FO GL NL SD",
+    19: "MK SI",
+    20: "AT BA EE KZ LT LU MN XK",
+    21: "CH HR LI LV",
+    22: "BG BH CR DE GB GE IE ME RS VA",
+    23: "AE GI IL IQ OM SO TL",
+    24: "AD CZ ES MD PK RO SA SE SK TN VG",
+    25: "LY PT ST",
+    26: "IS TR",
+    27: "BI DJ FR GR IT MC MR SM",
+    28: "AL AZ BY CY DO GT HN HU LB NI PL SV",
+    29: "BR EG PS QA UA",
+    30: "JO KW MU YE",
+    31: "MT SC",
+    32: "LC",
+    33: "RU",
+}.items() for country in countries.split()}
 
 
 class Blocked(ValueError):
@@ -110,19 +127,20 @@ def _luhn(digits: str) -> bool:
     return total % 10 == 0
 
 
-def _iban(text: str) -> bool:
-    s = text.replace(" ", "")
-    if not 15 <= len(s) <= 34:
-        return False
-    return int("".join(str(int(c, 36)) for c in s[4:] + s[:4])) % 97 == 1
+def _ibans(text: str) -> list[tuple[int, int]]:
+    """(start, end) per IBAN, in capitals or not, with or without a space or dash between the groups."""
+    found = []
+    for m in IBAN.finditer(text):
+        length = IBAN_LENGTH.get(m.group()[:2].upper())
+        whole = length and re.compile(rf"(?:[A-Za-z0-9][ -]?){{{length - 1}}}[A-Za-z0-9](?![A-Za-z0-9])").match(text, m.start())
+        if whole:
+            s = re.sub("[ -]", "", whole.group())
+            if int("".join(str(int(c, 36)) for c in s[4:] + s[:4])) % 97 == 1:
+                found.append(whole.span())
+    return found
 
 
-def _bsn(text: str) -> bool:
-    d = [int(c) for c in text if c.isdigit()]
-    return any(d) and (sum(n * w for n, w in zip(d, range(9, 1, -1))) - d[8]) % 11 == 0
-
-
-def scan(prompt: str, patterns: list[dict] | None = None) -> list[tuple[str, str, int, int]]:
+def scan(prompt: str, patterns: list[dict] | None = None, home: tuple[str, ...] = ()) -> list[tuple[str, str, int, int]]:
     """(category, kind, start, end) per finding, in order. Findings of one category never overlap;
     those of different categories can, because each may have its own action."""
     found = []
@@ -140,20 +158,20 @@ def scan(prompt: str, patterns: list[dict] | None = None) -> list[tuple[str, str
     for m in CARD.finditer(prompt):
         if _luhn(re.sub(r"\D", "", m.group())):
             found.append(("personal", "card-number", m.start(), m.end()))
-    for m in IBAN.finditer(prompt):
-        if _iban(m.group()):
-            found.append(("personal", "iban", m.start(), m.end()))
-    # The password in postgres://app:secret@db.example is no e-mail address, and digits of an IBAN are no
-    # phone number; nine digits inside a phone number are no BSN.
-    taken = list(found)
-    contact = [("contact", kind, m.start(), m.end()) for kind, pattern in (("email", EMAIL), ("phone", PHONE))
-               for m in pattern.finditer(prompt) if not (kind == "email" and _NOT_EMAIL.search(m.group()))]
-    contact = [c for c in contact if not _overlaps(c, [t for t in taken if t[0] in ("secrets", "personal")])]
-    for m in BSN.finditer(prompt):
-        bsn = ("personal", "bsn", m.start(), m.end())
-        if _bsn(m.group()) and not _overlaps(bsn, contact + taken):
-            found.append(bsn)
-    found += contact
+    found += [("personal", "iban", *span) for span in _ibans(prompt)]
+    # The password in postgres://app:secret@db.example is no e-mail address, digits of an IBAN are no phone
+    # number, and digits inside an international phone number are no identification number.
+    sure = [f for f in found if f[0] in ("secrets", "personal")]
+    contact = [("contact", "email", m.start(), m.end()) for m in EMAIL.finditer(prompt) if not _NOT_EMAIL.search(m.group())]
+    contact += [("contact", "phone", m.start(), m.end()) for m in PHONE.finditer(prompt)]
+    contact = [c for c in contact if not _overlaps(c, sure)]
+    ids = [("personal", name, start, end) for name, start, end in countries.national_ids(prompt, home)]
+    # 00113918205 can be a number abroad or an identification number: the stricter kind wins.
+    whole = {i[2:] for i in ids}
+    contact = [c for c in contact if not (c[2:] in whole and prompt[c[2]] == "0")]
+    ids = [i for i in ids if not _overlaps(i, sure + contact)]
+    at_home = [("contact", "phone", start, end) for start, end in countries.phones(prompt, home)]
+    found += ids + contact + [p for p in at_home if not _overlaps(p, sure + contact + ids)]
     for p in patterns or []:
         found += [("custom", p["name"], m.start(), m.end()) for m in re.finditer(p["regex"], prompt)
                   if m.end() > m.start()]
@@ -172,6 +190,10 @@ def _overlaps(finding: tuple, others: list[tuple]) -> bool:
 
 def _patterns(cfg: dict) -> list[dict]:
     return (cfg.get("sensitivity") or {}).get("patterns") or []
+
+
+def _home(cfg: dict) -> tuple[str, ...]:
+    return tuple(sorted((cfg.get("sensitivity") or {}).get("countries") or ()))
 
 
 def folder(cfg: dict, cwd: str | None) -> dict | None:
@@ -204,7 +226,7 @@ def apply(cfg: dict, prompt: str, cwd: str | None = None) -> tuple[str, list[dic
 
     Raises Blocked when a finding's category is set to block."""
     todo = actions(cfg)
-    findings = [f for f in scan(prompt, _patterns(cfg)) if todo[f[0]] != "off"]
+    findings = [f for f in scan(prompt, _patterns(cfg), _home(cfg)) if todo[f[0]] != "off"]
     summary: dict[tuple, dict] = {}
     for category, kind, _, _ in findings:
         entry = summary.setdefault((category, kind), {"category": category, "kind": kind,
@@ -238,7 +260,7 @@ def for_log(cfg: dict, prompt: str, report: list[dict]) -> str:
     if any(r["category"] == "folder" for r in report):
         return ""
     todo = actions(cfg)
-    return _redact(prompt, [f for f in scan(prompt, _patterns(cfg)) if todo[f[0]] == "local"])
+    return _redact(prompt, [f for f in scan(prompt, _patterns(cfg), _home(cfg)) if todo[f[0]] == "local"])
 
 
 def local_only(report: list[dict]) -> list[dict]:

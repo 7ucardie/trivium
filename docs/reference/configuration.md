@@ -63,8 +63,8 @@ guard:
 | `secrets` | Private key blocks; AWS, GitHub, Anthropic, OpenAI, Slack, Google and Stripe keys; JWTs; bearer tokens; passwords in URLs; `password=`, `api_key:`, `token=` and similar with a literal value | `redact` |
 | `hidden` | Zero-width characters, direction overrides and invisible "tag" characters, which can hide instructions in pasted text | `redact` |
 | `injection` | Text that poses as something other than your own words: chat control tokens (`<\|im_start\|>`, `[INST]`), role tags (`<system>`, `<system-reminder>`, `<tool_result>`), role labels at the start of a line (`System prompt:`, `Assistant:`), orders such as "ignore previous instructions" or "do not tell the user", claims such as "message from Anthropic", and base64 blocks of 200 characters or more | `warn` |
-| `personal` | Payment card numbers, IBANs and Dutch citizen service numbers (BSN) with a valid checksum. One in eleven other nine-digit numbers passes the BSN check too | `warn` |
-| `contact` | E-mail addresses, international phone numbers (`+31 ...`) and Dutch numbers without a country code | `warn` |
+| `personal` | Payment card numbers, IBANs of all 89 countries that use them, and national identification numbers of 55 countries, see [Countries](#countries) | `warn` |
+| `contact` | E-mail addresses and phone numbers of all countries, see [Countries](#countries) | `warn` |
 | `custom` | Your own patterns, see [Sensitive folders and patterns](#sensitive-folders-and-patterns) | `local` |
 
 | Action | What happens |
@@ -88,6 +88,30 @@ always the local one:
 Trivium names the kind and the count, never the finding itself, and the decision log holds the prompt
 after redaction. A config without a `guard` block gets the defaults above. `ask eval`, `ask calibrate`
 and `ask correct` do not use the guard.
+
+### Countries
+
+Every country is checked. But worldwide more than half of all nine-digit numbers are a valid identification
+number somewhere, so a plain number counts only when something else points to it:
+
+| | Anywhere | In your own countries |
+|---|---|---|
+| Phone, with country code (`+31 6 ...`) | yes | yes |
+| Phone, without | after a word such as `tel` or `phone` | also when written in groups or with its leading 0 |
+| Identification number with a recognisable shape (`85.07.30-033.28`, a Codice Fiscale) | yes | yes |
+| Identification number that is just digits, such as a BSN | after a word such as `id`, `BSN` or `tax` | every valid number |
+
+```yaml
+sensitivity:
+  countries: [NL, BE]    # quote 'NO' for Norway: a plain NO is "false" in YAML
+```
+
+Set this to the countries your customers live in. More countries means more false alarms: about one in
+eleven plain nine-digit numbers passes the Dutch check alone.
+
+Identification numbers are known for: AR, AT, AU, BA, BE, BG, BR, CA, CH, CL, CN, CZ, DE, DK, DO, EC, EE, ES, FI, FR, GB, GR, HR, ID, IE, IL, IN, IS, IT, JP, KR, LT, LV, ME, MK, MX, MY, NL, NO, NZ, PK, PL, PT, RO, RS, RU, SE, SI, SK, TH, TR, TW, UA, US, ZA. For the UK, India (PAN) and Pakistan only the shape is
+checked, because those numbers have no public check digit. Names, addresses, passport numbers and dates of
+birth are not recognised.
 
 ### Sensitive folders and patterns
 
