@@ -43,12 +43,12 @@ class Router:
         prompt = prompt.strip()
         if not prompt:
             raise ValueError("empty prompt")
-        # Before anything else: what the guard removes must not reach the router, the log or a model.
-        prompt, guarded = guard.apply(self.cfg, prompt)
-        only = guard.local_target(self.cfg, guarded)
         cwd = str(Path(cwd).expanduser().resolve())
         if not Path(cwd).is_dir():
             raise ValueError(f"not a directory: {cwd}")
+        # Before anything else: what the guard removes must not reach the router, the log or a model.
+        prompt, guarded = guard.apply(self.cfg, prompt, cwd)
+        only = guard.local_target(self.cfg, guarded)
         repo = state.repo_name(cwd)
         decision, elapsed = cli.route(self.cfg, self.engine, prompt, repo, self.name)
         routed = decision.target
@@ -65,7 +65,7 @@ class Router:
             if name not in [a["name"] for a in alternatives]:
                 alternatives.append({**self.target_info(name), "p": round(p, 4)})
         decision_id = log.append({
-            "type": "decision", "prompt": guard.for_log(self.cfg, prompt), "cwd": cwd, "repo": repo, "backend": self.name,
+            "type": "decision", "prompt": guard.for_log(self.cfg, prompt, guarded), "cwd": cwd, "repo": repo, "backend": self.name,
             "answers": decision.answers, "scores": decision.scores, "routed": routed,
             "target": decision.target, "reason": decision.reason, "via": None, "manual": False, "one_shot": False,
             "route_ms": round(elapsed * 1000, 1), "guard": guarded, "kept_local": bool(only),

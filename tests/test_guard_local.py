@@ -121,7 +121,7 @@ def test_api_refuses_a_cloud_target(api, monkeypatch):  # noqa: F811
 def test_redact_and_local_together():
     prompt, report = guard.apply(LOCAL, f"use {GITHUB} to refund {CARD}")
     assert GITHUB not in prompt and CARD in prompt  # the local model may read the card, not the token
-    assert guard.for_log(LOCAL, prompt) == "use [REDACTED:github-token] to refund [REDACTED:card-number]"
+    assert guard.for_log(LOCAL, prompt, report) == "use [REDACTED:github-token] to refund [REDACTED:card-number]"
     assert guard.describe(report) == "redacted 1 github-token, kept local for 1 card-number"
 
 

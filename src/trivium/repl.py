@@ -59,10 +59,35 @@ def read_key() -> str:
     return {"\r": "\n", "\x1b": "esc", "\x04": "x"}.get(ch, ch)
 
 
+def remember(text: str) -> None:
+    """Add a line to the arrow-up history. Only what may be kept: read_line itself adds nothing."""
+    try:
+        import readline
+    except ImportError:
+        return
+    if text:
+        readline.add_history(text)
+
+
+def load_history(readline, path: Path, cfg: dict) -> None:
+    """Read the history file without what the guard would not keep today; older versions kept every
+    prompt as typed."""
+    readline.read_history_file(path)
+    lines = [readline.get_history_item(i + 1) for i in range(readline.get_current_history_length())]
+    readline.clear_history()
+    for line in lines:
+        try:
+            safe, found = session.guard.apply(cfg, line or "")
+        except session.guard.Blocked:
+            continue
+        remember(session.guard.for_log(cfg, safe, found))
+
+
 def read_line(prompt: str, prefill: str = "") -> str:
     try:
         import readline
 
+        readline.set_auto_history(False)
         readline.set_startup_hook(lambda: readline.insert_text(prefill))
         try:
             return input(prompt)
@@ -156,6 +181,7 @@ class App:
             if not text:
                 continue
             if text.startswith("/"):
+                remember(text)
                 if self.command(text) == "quit":
                     return 0
                 continue
@@ -164,6 +190,7 @@ class App:
             except (ValueError, RuntimeError) as error:
                 self.out(warn(f"  {error}"))
                 continue
+            remember(session.guard.for_log(self.router.cfg, d["prompt"], d["guard"]))
             prefill = self.act(d)
 
     def command(self, text: str) -> str | None:
@@ -242,7 +269,7 @@ def main(cwd: str | None = None) -> int:
 
         history.parent.mkdir(parents=True, exist_ok=True)
         if history.exists():
-            readline.read_history_file(history)
+            load_history(readline, history, router.cfg)
         readline.set_history_length(1000)
     except (ImportError, OSError):
         readline = None
@@ -254,5 +281,6 @@ def main(cwd: str | None = None) -> int:
         if readline:
             try:
                 readline.write_history_file(history)
+                history.chmod(0o600)
             except OSError:
                 pass

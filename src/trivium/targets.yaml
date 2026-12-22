@@ -46,7 +46,15 @@ guard:
   # Text that poses as the system, the assistant or a tool instead of your own words: chat control
   # tokens, role tags and labels, "ignore previous instructions", claims of authority, encoded blocks.
   injection: warn
-  personal: warn     # payment card numbers and IBANs with a valid checksum; `local` keeps them off cloud models
+  personal: warn     # card numbers, IBANs and BSNs with a valid checksum; `local` keeps them off cloud models
+  contact: warn      # e-mail addresses and phone numbers
+  custom: local      # your own patterns, listed below
+
+# What is sensitive to you. Prompts typed in a listed folder, or below it, stay on the local model
+# (`action: local`, the default) or are refused (`action: block`).
+sensitivity:
+  paths: []          # - {path: ~/work/customers}
+  patterns: []       # - {name: customer-number, regex: '\bCUST-\d{6}\b'}
 
 # Questions ask what the text *says*, not what to do; every option is described.
 questions:
