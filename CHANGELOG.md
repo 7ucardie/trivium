@@ -12,10 +12,13 @@ What changed in Trivium, newest first. Dates are the day the change was pushed t
   shipped defaults do not change.
 - **Sensitive folders and your own patterns:** `sensitivity.paths` keeps every prompt typed in a folder on
   the local model, or refuses it; `sensitivity.patterns` adds patterns under the new kind `custom`.
-- **More kinds:** BSNs under `personal`, and e-mail addresses and phone numbers under `contact` (`warn`).
+- **More kinds:** national identification numbers of 55 countries under `personal`, and e-mail addresses and
+  phone numbers of all countries under `contact` (`warn`). `sensitivity.countries` makes the guard stricter
+  for your own countries. The phone data is Google's libphonenumber (Apache 2.0); there is no new dependency.
 
 ### Fixed
 
+- **IBANs** in small letters, or followed by a word in capitals, were missed.
 - **Terminal app history:** the `history` file kept prompts as typed, secrets included. It now keeps the
   same text as the decision log, and cleans what older versions wrote the next time the app starts.
 - **Slow scan:** a pasted text of a few hundred kilobytes such as `a.a.a.` could keep the guard busy for tens

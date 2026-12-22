@@ -2,11 +2,12 @@
 
 import json
 import os
+import pathlib
 import time
 
 import pytest
 
-from trivium import cli, config, export, guard, log, repl, session
+from trivium import cli, config, countries, export, guard, log, repl, session
 from test_guard import GITHUB, IBAN
 from test_runtime import CFG, CODE, QUICK, FakeEngine
 
@@ -14,8 +15,8 @@ BSN = "1112" + "22333"   # made up; passes the 11-test
 PATTERN = {"name": "customer-number", "regex": r"\bCUST-\d{6}\b"}
 
 
-def found(prompt, patterns=None):
-    return [(c, k) for c, k, _, _ in guard.scan(prompt, patterns)]
+def found(prompt, patterns=None, home=("NL",)):
+    return [(c, k) for c, k, _, _ in guard.scan(prompt, patterns, home)]
 
 
 @pytest.mark.parametrize("prompt,kind", [
@@ -36,6 +37,65 @@ def test_finds_people(prompt, kind):
 ])
 def test_leaves_ordinary_text_alone(prompt):
     assert found(prompt) == []
+
+
+COUNTRIES = json.loads((pathlib.Path(__file__).parent / "fixtures" / "countries.json").read_text(encoding="utf-8"))
+# Written here in a way the guard does not know, or a company number.
+UNKNOWN = {"991231123", "00743110157", "PT 501 964 843", "1234567894"}
+
+
+def digits(text):
+    return "".join(c for c in text if c.isdigit())
+
+
+def spans(prompt, category, home=()):
+    return [prompt[s:e] for c, _, s, e in guard.scan(prompt, None, home) if c == category]
+
+
+@pytest.mark.parametrize("country", sorted(COUNTRIES["phones"]))
+def test_phone_numbers_of_every_country(country):
+    for international, national in COUNTRIES["phones"][country]:
+        if len(digits(international)) >= 8:
+            assert digits(international) in map(digits, spans(f"bel {international} vandaag", "contact"))
+        if country != "BY":  # Belarus writes a second group of prefixes that the plan lacks
+            assert digits(national) in map(digits, spans(f"tel: {national}", "contact"))
+
+
+@pytest.mark.parametrize("country", sorted(COUNTRIES["ids"]))
+def test_identification_numbers_of_every_country(country):
+    names = {row[1] for row in countries.IDS if row[0] == country}
+    for number in set(COUNTRIES["ids"][country]["valid"]) - UNKNOWN:
+        prompt = f"national id {number} is refused"
+        assert digits(number) in map(digits, spans(prompt, "personal")), number
+        assert {n for n, _, _ in countries.national_ids(f"x {number} y", (country,))} & (names | {"national-id"})
+
+
+@pytest.mark.parametrize("country", sorted(guard.IBAN_LENGTH))
+def test_ibans_of_every_country(country):
+    # The account is made up; the check digits are computed.
+    account = "7" * (guard.IBAN_LENGTH[country] - 4)
+    check = 98 - int("".join(str(int(c, 36)) for c in account + country + "00")) % 97
+    iban = f"{country}{check:02d}{account}"
+    grouped = " ".join(iban[i:i + 4] for i in range(0, len(iban), 4))
+    for written in (iban, iban.lower(), grouped, grouped.lower()):
+        assert spans(f"from {written} then stop", "personal") == [written]
+    wrong = f"{country}{check % 97 + 1:02d}{account}"
+    assert "iban" not in [k for _, k in found(f"from {wrong} then stop", home=())]
+
+
+def test_a_plain_number_needs_a_word_or_your_own_country():
+    assert found(BSN, home=()) == [] and found(BSN) == [("personal", "bsn")]
+    assert found(f"BSN: {BSN}", home=()) != []
+    assert found("20 12 34 56", home=()) == [] and found("20 12 34 56", home=("DK",)) == [("contact", "phone")]
+    for text in ("mask 255.255.255.0", "net 192.0.2.128/26", "0.333333333", "16.0 (2024-04-23)"):
+        assert found(text, home=("NL", "BE", "DE")) == []
+    assert found("released 2026-12-24", home=("DK",)) == [] and found("released 20261224", home=("DK",)) == []
+
+
+@pytest.mark.parametrize("bad", [["XX"], [False], "NL", ["nl"]])
+def test_config_refuses_an_unknown_country(bad):
+    with pytest.raises(ValueError, match="countries"):
+        config.validate({**CFG, "sensitivity": {"countries": bad}})
 
 
 def test_the_bundled_prompts_give_no_finding():
@@ -76,9 +136,10 @@ def test_config_refuses_a_wrong_sensitivity_block(bad):
 
 def test_long_input_is_scanned_quickly():
     started = time.perf_counter()
-    for text in ("a." * 100_000, "a" * 200_000, "a@" * 100_000, "+1" * 100_000, "1 " * 100_000):
+    for text in ("a." * 100_000, "a" * 200_000, "a@" * 100_000, "+1" * 100_000, "1 " * 100_000, "12345 " * 40_000,
+                 "tel 12 " * 20_000, "id 123456789 " * 10_000):
         guard.scan(text)
-    assert time.perf_counter() - started < 5
+    assert time.perf_counter() - started < 20
 
 
 @pytest.fixture

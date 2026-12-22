@@ -237,8 +237,14 @@ def validate(cfg: dict) -> None:
         if category not in DEFAULTS or action not in ACTIONS:
             raise ValueError(f"guard.{category}: needs one of {sorted(DEFAULTS)} and one of {ACTIONS}")
     sensitivity = cfg.get("sensitivity") or {}
-    if not isinstance(sensitivity, dict) or set(sensitivity) - {"paths", "patterns"}:
-        raise ValueError("sensitivity: needs `paths`, `patterns` or both")
+    if not isinstance(sensitivity, dict) or set(sensitivity) - {"countries", "paths", "patterns"}:
+        raise ValueError("sensitivity: needs `countries`, `paths` or `patterns`")
+    from .countries import known
+
+    home = sensitivity.get("countries") or []
+    # A plain NO in YAML is the value false, not Norway.
+    if not isinstance(home, list) or any(not isinstance(c, str) or c not in known() for c in home):
+        raise ValueError(f"sensitivity.countries: {home!r} needs two-letter codes such as NL or 'NO' (with quotes)")
     for entry in sensitivity.get("paths") or []:
         if (not isinstance(entry, dict) or set(entry) - {"path", "action"} or not isinstance(entry.get("path"), str)
                 or not Path(entry["path"]).expanduser().is_absolute()
