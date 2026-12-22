@@ -44,12 +44,12 @@ def test_one_shot_uses_streaming_flags_and_reports_exit_codes(monkeypatch, tmp_p
     seen = []
     monkeypatch.setattr(session.subprocess, "Popen",
                         lambda cmd, **kw: seen.append(cmd) or FakeProc(lines("claude-stream.jsonl")))
-    events = list(router.one_shot("claude-sonnet", "count", str(tmp_path)))
+    events = list(router.one_shot("claude-sonnet", "count", str(tmp_path), []))
     model = CFG["targets"]["claude-sonnet"]["model"]
     assert seen[0][:3] == ["claude", "--model", model] and "--include-partial-messages" in seen[0]
     assert events[0] == ("status", f"starting claude ({model})")
     monkeypatch.setattr(session.subprocess, "Popen", lambda cmd, **kw: FakeProc([], code=2))
-    assert list(router.one_shot("codex-sol", "x", str(tmp_path)))[-1] == ("error", "codex exited with code 2")
+    assert list(router.one_shot("codex-sol", "x", str(tmp_path), []))[-1] == ("error", "codex exited with code 2")
 
 
 def test_print_events_shows_status_then_text(capsys):

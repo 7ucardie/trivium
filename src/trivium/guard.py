@@ -7,6 +7,9 @@ Four kinds of findings, each with its own action in the config's `guard` block:
              tags and labels, claims of authority, orders to drop earlier instructions, encoded blocks
   personal   payment card numbers and IBANs, checked by their checksum
 
+The action `local` lets a prompt go to the local model only. `check` enforces it where a command for a
+cloud model is built, so no route around the router (--to, --via, a pick, the API) can skip it.
+
 Pure functions: no model, no I/O. The patterns are heuristics: they miss secrets without a known
 shape, and a finding is never printed or logged, only its kind.
 """
@@ -15,7 +18,9 @@ from __future__ import annotations
 
 import re
 
-ACTIONS = ["off", "warn", "redact", "block"]
+from . import config
+
+ACTIONS = ["off", "warn", "redact", "local", "block"]
 DEFAULTS = {"secrets": "redact", "hidden": "redact", "injection": "warn", "personal": "warn"}
 
 # (kind, pattern). With a group, only the group is the secret; without, the whole match.
@@ -73,6 +78,10 @@ IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b"
 
 class Blocked(ValueError):
     """The config says a prompt with this kind of finding must not go anywhere."""
+
+
+class LocalOnly(Blocked):
+    """The config keeps this prompt on the local model, and what was asked for is not that model."""
 
 
 def _luhn(digits: str) -> bool:
@@ -139,13 +148,49 @@ def apply(cfg: dict, prompt: str) -> tuple[str, list[dict]]:
     if blocked:
         raise Blocked("the prompt holds " + describe(blocked, verb=False)
                       + "; remove it, or change the `guard` setting in your targets.yaml")
+    return _redact(prompt, [f for f in findings if todo[f[0]] == "redact"]), report
+
+
+def _redact(prompt: str, findings: list[tuple[str, str, int, int]]) -> str:
     for category, kind, start, end in reversed(findings):
-        if todo[category] == "redact":
-            prompt = prompt[:start] + ("" if category == "hidden" else f"[REDACTED:{kind}]") + prompt[end:]
-    return prompt, report
+        prompt = prompt[:start] + ("" if category == "hidden" else f"[REDACTED:{kind}]") + prompt[end:]
+    return prompt
+
+
+def for_log(cfg: dict, prompt: str) -> str:
+    """The prompt as the decision log may keep it: the local model may read a `local` finding, but the
+    log must not collect them."""
+    todo = actions(cfg)
+    return _redact(prompt, [f for f in scan(prompt) if todo[f[0]] == "local"])
+
+
+def local_only(report: list[dict]) -> list[dict]:
+    """The findings that keep a prompt on the local model; empty means it may go anywhere."""
+    return [r for r in report if r["action"] == "local"]
+
+
+def check(report: list[dict], vendor: str) -> None:
+    """Raise LocalOnly when a prompt with these findings must not go to this vendor."""
+    if vendor != "local" and (kept := local_only(report)):
+        raise LocalOnly(f"the prompt holds {describe(kept, verb=False)}, and your `guard` setting keeps that "
+                        f"on the local model; it was not sent to {vendor}")
+
+
+def local_target(cfg: dict, report: list[dict]) -> str | None:
+    """The target a prompt with these findings must go to, or None when the router may choose.
+
+    Raises LocalOnly when nothing local can answer: going to a cloud model instead is what `local` forbids."""
+    kept = local_only(report)
+    if not kept:
+        return None
+    names = [n for n, t in cfg["targets"].items() if t["vendor"] == "local"]
+    if not names or not config.answers_locally(cfg):
+        raise LocalOnly(f"the prompt holds {describe(kept, verb=False)}, and your `guard` setting keeps that on "
+                        "the local model, but this setup has no local model that can answer; nothing was sent")
+    return names[0]
 
 
 def describe(report: list[dict], verb: bool = True) -> str:
     """"redacted 1 github-token, warning: 1 card-number": never the finding itself."""
-    words = {"redact": "redacted", "warn": "found", "block": "found"}
+    words = {"redact": "redacted", "warn": "found", "block": "found", "local": "kept local for"}
     return ", ".join((f"{words[r['action']]} " if verb else "") + f"{r['count']} {r['kind']}" for r in report)

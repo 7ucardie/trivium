@@ -65,10 +65,10 @@ def test_resolve_to_unknown():
 
 def test_launch_argv():
     t = CFG["targets"]
-    assert launch.argv(t["claude-opus"], "hi", one_shot=True) == ["claude", "--model", t["claude-opus"]["model"], "-p", "hi"]
-    assert launch.argv(t["codex-sol"], "hi", one_shot=False) == [
+    assert launch.argv(t["claude-opus"], "hi", one_shot=True, guarded=[]) == ["claude", "--model", t["claude-opus"]["model"], "-p", "hi"]
+    assert launch.argv(t["codex-sol"], "hi", one_shot=False, guarded=[]) == [
         "codex", "-m", "gpt-6-sol", "-c", 'model_reasoning_effort="high"', "hi"]
-    assert launch.argv(t["codex-luna"], "hi", one_shot=True)[:2] == ["codex", "exec"]
+    assert launch.argv(t["codex-luna"], "hi", one_shot=True, guarded=[])[:2] == ["codex", "exec"]
 
 
 def test_state_clip_keeps_head_and_tail():

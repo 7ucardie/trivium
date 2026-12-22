@@ -10,7 +10,7 @@ directly:
 | GET | `/api/projects` | | folders for a project picker |
 | GET | `/api/targets` | | every target with vendor, model and tier |
 | POST | `/api/targets` | `{target: {model?, effort?}}` | sets the model and effort of existing targets and returns every target; see [Target overrides](configuration.md#target-overrides) |
-| POST | `/api/decide` | `{prompt, cwd}` | the decision: `id`, `target`, `answers`, `alternatives`, and `guard` (what the [guard](configuration.md#guard) found; `prompt` is the prompt after redaction). 400 when the guard blocks |
+| POST | `/api/decide` | `{prompt, cwd}` | the decision: `id`, `target`, `answers`, `alternatives`, and `guard` (what the [guard](configuration.md#guard) found; `prompt` is the prompt after redaction). `kept_local` is true when the guard allows only the local model; picking or running another target then gives 400. 400 when the guard blocks |
 | POST | `/api/pick` | `{id, target}` | records choosing another target |
 | POST | `/api/run` | `{id, target?, mode}` | `mode: "oneshot"` streams text; `"terminal"` opens a window |
 | POST | `/api/rate` | `{id, verdict, should?}` | records `good` or `bad` |

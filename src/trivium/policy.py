@@ -69,6 +69,14 @@ def decide(cfg: dict, answers: dict) -> Decision:
     return Decision(cfg["default"], "no rule matched", answers)
 
 
+def keep_local(decision: Decision, target: str, found: str) -> None:
+    """Replace the router's choice by the local target, in place, because the guard found something."""
+    decision.target = target
+    decision.reason = f"kept local: {found}"
+    if decision.answers.get("tools", {}).get("choice") == "workspace":
+        decision.reason += "; the local model cannot read your files"
+
+
 def alternatives(cfg: dict, answers: dict, top: int = 2) -> list[tuple[str, float]]:
     """Probability of each target, treating the questions as independent.
 

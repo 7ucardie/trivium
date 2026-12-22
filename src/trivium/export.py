@@ -62,7 +62,8 @@ def rows_from_log(records: list[dict], cfg: dict, only_rated: bool = False,
             continue
         router_labels = {q: a["choice"] for q, a in answers.items()}
         should = (fb or {}).get("should") or (r["target"] if picked else None)
-        if fb and fb.get("verdict") == "good" and not should:
+        # "good" on a prompt the guard kept local says nothing about what the router answered.
+        if fb and fb.get("verdict") == "good" and not should and not r.get("kept_local"):
             label, expect = "confirmed-target", router_labels
         elif should and should != r.get("routed"):
             inferred = labels_for_target(cfg, answers, should)

@@ -22,7 +22,7 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
     from importlib.resources import files
     from urllib.parse import parse_qs, urlparse
 
-    from . import config, log, security, session, status
+    from . import config, guard, log, policy, security, session, status
 
     cfg = cfg or config.load()
     router = session.Router(cfg=cfg, engine=engine)
@@ -172,6 +172,7 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
                     return self._json(200, d)
                 if path == "/api/pick":
                     d = self._decision(body)
+                    guard.check(d["guard"], cfg["targets"][policy.resolve_to(cfg, body["target"])]["vendor"])
                     return self._json(200, router.pick(d["id"], body["target"]))
                 if path == "/api/rate":
                     router.rate(body["id"], body["verdict"], body.get("should"))
@@ -186,12 +187,12 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
                     if target not in cfg["targets"]:
                         raise ValueError(f"unknown target {target!r}")
                     if body.get("mode") == "terminal":
-                        script = router.open_in_terminal(target, d["prompt"], d["cwd"])
+                        script = router.open_in_terminal(target, d["prompt"], d["cwd"], d["guard"])
                         return self._json(200, {"opened": True, "target": target, "script": script and str(script)})
                     count("generates")
                     # One JSON object per line: {"kind": "text" | "status" | "error", "text": ...}
                     events = (json.dumps({"kind": k, "text": t}) + "\n"
-                              for k, t in router.one_shot(target, d["prompt"], d["cwd"]))
+                              for k, t in router.one_shot(target, d["prompt"], d["cwd"], d["guard"]))
                     return self._stream(events, "application/x-ndjson")
                 self._json(404, {"error": "not found"})
             except PermissionError as error:
