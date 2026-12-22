@@ -7,6 +7,8 @@ import re
 import shutil
 from pathlib import Path
 
+from . import guard
+
 WINDOWS = os.name == "nt"
 
 
@@ -28,11 +30,15 @@ def resolve(cmd: list[str]) -> list[str]:
     return cmd  # an unknown kind of shim: let the caller report it as not startable
 
 
-def argv(target: dict, prompt: str, *, one_shot: bool, stream: bool = False) -> list[str]:
-    """stream=True (one-shot only) asks for the CLIs' JSON event streams; see stream.py."""
+def argv(target: dict, prompt: str, *, one_shot: bool, guarded: list[dict], stream: bool = False) -> list[str]:
+    """guarded is what the guard found in this prompt. Every command for a cloud model is built here, so
+    this is where a prompt that must stay local is stopped, whoever chose the target.
+
+    stream=True (one-shot only) asks for the CLIs' JSON event streams; see stream.py."""
     from .stream import claude_flags
 
     vendor, model, effort = target["vendor"], target["model"], target.get("effort")
+    guard.check(guarded, vendor)
     if vendor == "claude":
         cmd = ["claude", "--model", model]
         if effort:

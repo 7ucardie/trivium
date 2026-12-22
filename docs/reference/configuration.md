@@ -68,7 +68,18 @@ guard:
 | `off` | Not checked |
 | `warn` | Trivium says what kind it found and goes on with the prompt unchanged |
 | `redact` | The finding is replaced by a placeholder such as `[REDACTED:github-token]`; hidden characters are removed |
+| `local` | Only the local model may answer; see below |
 | `block` | The prompt is refused: nothing is routed, logged or sent. `ask` exits with code 2, the API answers 400 |
+
+With `local`, for example `personal: local`, the router still answers its questions, but the target is
+always the local one:
+
+- `--to`, `--via` and `--no-local` with a cloud model, `/api/pick` and `/api/run` are refused too. The
+  check sits where the command for `claude` or `codex` is built.
+- If nothing local can answer (`llamacpp`, `laya` and `systemone` only decide) or the router fails, the
+  prompt is refused. It never goes to `fallback`. A System One server is not called.
+- The decision log keeps a placeholder instead of the finding.
+- The local model cannot read your files; the decision says so when the prompt seems to need them.
 
 Trivium names the kind and the count, never the finding itself, and the decision log holds the prompt
 after redaction. A config without a `guard` block gets the defaults above. `ask eval`, `ask calibrate`

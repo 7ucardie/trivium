@@ -175,6 +175,12 @@ def run(argv: list[str]) -> int:
     # Before anything else: what the guard removes must not reach the router, the log or a model.
     try:
         prompt, guarded = guard.apply(cfg, prompt)
+        # Before a model is loaded or a System One server is called.
+        only = guard.local_target(cfg, guarded)
+        if only and (args.no_local or args.via):
+            guard.check(guarded, args.via or "a cloud model")
+        if only and args.to:
+            guard.check(guarded, cfg["targets"][policy.resolve_to(cfg, args.to)]["vendor"])
     except guard.Blocked as error:
         print(f"trivium: blocked: {error}", file=sys.stderr)
         return 2
@@ -190,8 +196,14 @@ def run(argv: list[str]) -> int:
     else:
         engine = backend(cfg)
         decision, elapsed = route(cfg, engine, prompt, repo, name)
+        if only and not decision.answers:
+            print("trivium: blocked: the router failed and the prompt must stay local; nothing was sent",
+                  file=sys.stderr)
+            return 2
     routed = decision.target
-    ask_now = args.ask or (decision.unsure and cfg["router"].get("ask_when_unsure", False))
+    if only and not args.to:
+        policy.keep_local(decision, only, guard.describe(guard.local_only(guarded), verb=False))
+    ask_now = not only and (args.ask or (decision.unsure and cfg["router"].get("ask_when_unsure", False)))
     if ask_now and decision.answers and not args.dry:
         print(describe(cfg, decision, elapsed, True), file=sys.stderr)
         picked = pick(cfg, decision)
@@ -210,18 +222,20 @@ def run(argv: list[str]) -> int:
             "target": decision.target, "vendor": target["vendor"], "model": target["model"],
             "effort": target.get("effort"), "reason": decision.reason, "unsure": decision.unsure,
             "routed": routed, "backend": name, "route_ms": elapsed and round(elapsed * 1000, 1),
-            "guard": guarded,
+            "guard": guarded, "kept_local": bool(only),
             "answers": decision.answers,
-            "alternatives": policy.alternatives(cfg, decision.answers) if decision.answers else [],
-            "command": None if target["vendor"] == "local" else launch.argv(target, prompt, one_shot=args.one_shot),
+            "alternatives": [(only, 1.0)] if only else policy.alternatives(cfg, decision.answers) if decision.answers else [],
+            "command": None if target["vendor"] == "local" else launch.argv(
+                target, prompt, one_shot=args.one_shot, guarded=guarded),
         }, indent=2))
     else:
         print(describe(cfg, decision, elapsed, args.verbose or args.dry), file=sys.stderr)
     log.append({
-        "type": "decision", "prompt": prompt, "cwd": cwd, "repo": repo, "backend": name,
+        "type": "decision", "prompt": guard.for_log(cfg, prompt), "cwd": cwd, "repo": repo, "backend": name,
         "answers": decision.answers, "scores": decision.scores, "routed": routed,
         "target": decision.target, "reason": decision.reason, "via": args.via, "manual": bool(args.to or picked),
         "one_shot": args.one_shot, "route_ms": elapsed and round(elapsed * 1000, 1), "guard": guarded,
+        "kept_local": bool(only),
     })
     if args.dry:
         return 0
@@ -233,9 +247,9 @@ def run(argv: list[str]) -> int:
         from . import repl, session
 
         router = session.Router(cfg=cfg, engine=engine)
-        got = repl.print_events(router.one_shot(decision.target, prompt, cwd))
+        got = repl.print_events(router.one_shot(decision.target, prompt, cwd, guarded))
         return 0 if got else 1
-    cmd = launch.argv(target, prompt, one_shot=False)
+    cmd = launch.argv(target, prompt, one_shot=False, guarded=guarded)
     try:
         if os.name == "nt":  # execvp does not replace the process on Windows; run it and wait
             import subprocess

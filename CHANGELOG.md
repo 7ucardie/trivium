@@ -2,6 +2,15 @@
 
 What changed in Trivium, newest first. Dates are the day the change was pushed to `main`.
 
+## Unreleased
+
+### Added
+
+- **Guard action `local`:** a prompt with such a finding is answered by the local model or refused, never
+  sent to a cloud model, also with `--to`, `--via`, `--no-local`, a pick or `/api/run`, and when the
+  router fails. The decision log keeps a placeholder. Set it per kind, for example `personal: local`; the
+  shipped defaults do not change.
+
 ## v0.6.0, 2026-11-30
 
 ### Changed

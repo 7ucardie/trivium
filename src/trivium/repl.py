@@ -208,9 +208,9 @@ class App:
                 return ""
 
     def execute(self, d: dict, target: str, one_shot: bool) -> None:
-        cmd = self.router.command(target, d["prompt"], one_shot=False)
+        cmd = self.router.command(target, d["prompt"], one_shot=False, guarded=d["guard"])
         if cmd is None or one_shot:
-            print_events(self.router.one_shot(target, d["prompt"], self.cwd))
+            print_events(self.router.one_shot(target, d["prompt"], self.cwd, d["guard"]))
             return
         self.out(dim(f"  $ {' '.join(cmd[:3])} …  (exit it to come back to trivium)"))
         code = self.run(cmd, self.cwd)

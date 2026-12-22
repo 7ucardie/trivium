@@ -45,31 +45,37 @@ class Router:
             raise ValueError("empty prompt")
         # Before anything else: what the guard removes must not reach the router, the log or a model.
         prompt, guarded = guard.apply(self.cfg, prompt)
+        only = guard.local_target(self.cfg, guarded)
         cwd = str(Path(cwd).expanduser().resolve())
         if not Path(cwd).is_dir():
             raise ValueError(f"not a directory: {cwd}")
         repo = state.repo_name(cwd)
         decision, elapsed = cli.route(self.cfg, self.engine, prompt, repo, self.name)
         routed = decision.target
+        if only:
+            if not decision.answers:
+                raise guard.LocalOnly("the router failed and the prompt must stay local; nothing was sent")
+            policy.keep_local(decision, only, guard.describe(guard.local_only(guarded), verb=False))
         if not self.local_ok() and self.cfg["targets"][decision.target]["vendor"] == "local":
             decision.target = policy.via(self.cfg, decision.target, "claude")
         alternatives = []
-        for name, p in policy.alternatives(self.cfg, decision.answers):
+        for name, p in [(only, 1.0)] if only else policy.alternatives(self.cfg, decision.answers):
             if not self.local_ok() and self.cfg["targets"][name]["vendor"] == "local":
                 name = policy.via(self.cfg, name, "claude")
             if name not in [a["name"] for a in alternatives]:
                 alternatives.append({**self.target_info(name), "p": round(p, 4)})
         decision_id = log.append({
-            "type": "decision", "prompt": prompt, "cwd": cwd, "repo": repo, "backend": self.name,
+            "type": "decision", "prompt": guard.for_log(self.cfg, prompt), "cwd": cwd, "repo": repo, "backend": self.name,
             "answers": decision.answers, "scores": decision.scores, "routed": routed,
             "target": decision.target, "reason": decision.reason, "via": None, "manual": False, "one_shot": False,
-            "route_ms": round(elapsed * 1000, 1), "guard": guarded,
+            "route_ms": round(elapsed * 1000, 1), "guard": guarded, "kept_local": bool(only),
         })
         return {
             "id": decision_id, "prompt": prompt, "cwd": cwd, "repo": repo, "routed": routed,
             "target": self.target_info(decision.target), "reason": decision.reason,
             "unsure": decision.unsure, "answers": decision.answers,
             "alternatives": alternatives[:4], "route_ms": round(elapsed * 1000, 1), "guard": guarded,
+            "kept_local": bool(only),
         }
 
     def pick(self, decision_id: str, target: str) -> dict:
@@ -84,12 +90,13 @@ class Router:
         should = policy.resolve_to(self.cfg, should) if should else None
         log.append({"type": "feedback", "decision": decision_id, "verdict": verdict, "should": should})
 
-    def command(self, target: str, prompt: str, one_shot: bool) -> list[str] | None:
+    def command(self, target: str, prompt: str, one_shot: bool, guarded: list[dict]) -> list[str] | None:
         """The CLI command for a target, or None for the local model."""
         info = self.cfg["targets"][target]
-        return None if info["vendor"] == "local" else launch.argv(info, prompt, one_shot=one_shot)
+        return None if info["vendor"] == "local" else launch.argv(
+            info, prompt, one_shot=one_shot, guarded=guarded)
 
-    def one_shot(self, target: str, prompt: str, cwd: str):
+    def one_shot(self, target: str, prompt: str, cwd: str, guarded: list[dict]):
         """Yield (kind, text) events for a one-shot answer: "text", "status" or "error" (see stream.py)."""
         info = self.cfg["targets"][target]
         if info["vendor"] == "local":
@@ -97,7 +104,7 @@ class Router:
             for chunk in self.engine.generate(prompt):
                 yield "text", chunk
             return
-        cmd = launch.argv(info, prompt, one_shot=True, stream=True)
+        cmd = launch.argv(info, prompt, one_shot=True, guarded=guarded, stream=True)
         parse = stream.claude_events if info["vendor"] == "claude" else stream.codex_events
         yield "status", f"starting {cmd[0]} ({info['model']})"
         errored = False
@@ -114,9 +121,9 @@ class Router:
         if code and not errored:
             yield "error", f"{cmd[0]} exited with code {code}"
 
-    def open_in_terminal(self, target: str, prompt: str, cwd: str) -> Path | None:
+    def open_in_terminal(self, target: str, prompt: str, cwd: str, guarded: list[dict]) -> Path | None:
         """Open a new terminal window running the interactive CLI for this target in cwd."""
-        cmd = self.command(target, prompt, one_shot=False)
+        cmd = self.command(target, prompt, one_shot=False, guarded=guarded)
         if cmd is None:
             raise ValueError("the local model has no interactive session; use a one-shot answer")
         if os.name == "nt":
