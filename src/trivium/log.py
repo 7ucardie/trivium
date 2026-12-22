@@ -14,7 +14,8 @@ LOG = Path(os.environ.get("TRIVIUM_LOG", Path.home() / ".local" / "state" / "tri
 def append(record: dict) -> str:
     record = {"id": record.get("id") or uuid.uuid4().hex[:12], "ts": time.time(), **record}
     LOG.parent.mkdir(parents=True, exist_ok=True)
-    with LOG.open("a") as f:
+    # Prompts are private: a new log is readable by its owner only.
+    with open(os.open(LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
     return record["id"]
 

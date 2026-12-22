@@ -45,7 +45,7 @@ curl -X POST http://127.0.0.1:8765/api/targets \\
 
 ## Guard
 
-Before a prompt goes to the router, the decision log or a model, Trivium checks it for four kinds of
+Before a prompt goes to the router, the decision log or a model, Trivium checks it for six kinds of
 content. Each kind has its own action in the `guard` block:
 
 ```yaml
@@ -54,6 +54,8 @@ guard:
   hidden: redact
   injection: warn
   personal: warn
+  contact: warn
+  custom: local
 ```
 
 | Kind | What it finds | Default |
@@ -61,7 +63,9 @@ guard:
 | `secrets` | Private key blocks; AWS, GitHub, Anthropic, OpenAI, Slack, Google and Stripe keys; JWTs; bearer tokens; passwords in URLs; `password=`, `api_key:`, `token=` and similar with a literal value | `redact` |
 | `hidden` | Zero-width characters, direction overrides and invisible "tag" characters, which can hide instructions in pasted text | `redact` |
 | `injection` | Text that poses as something other than your own words: chat control tokens (`<\|im_start\|>`, `[INST]`), role tags (`<system>`, `<system-reminder>`, `<tool_result>`), role labels at the start of a line (`System prompt:`, `Assistant:`), orders such as "ignore previous instructions" or "do not tell the user", claims such as "message from Anthropic", and base64 blocks of 200 characters or more | `warn` |
-| `personal` | Payment card numbers and IBANs with a valid checksum | `warn` |
+| `personal` | Payment card numbers, IBANs and Dutch citizen service numbers (BSN) with a valid checksum. One in eleven other nine-digit numbers passes the BSN check too | `warn` |
+| `contact` | E-mail addresses, international phone numbers (`+31 ...`) and Dutch numbers without a country code | `warn` |
+| `custom` | Your own patterns, see [Sensitive folders and patterns](#sensitive-folders-and-patterns) | `local` |
 
 | Action | What happens |
 |---|---|
@@ -84,6 +88,26 @@ always the local one:
 Trivium names the kind and the count, never the finding itself, and the decision log holds the prompt
 after redaction. A config without a `guard` block gets the defaults above. `ask eval`, `ask calibrate`
 and `ask correct` do not use the guard.
+
+### Sensitive folders and patterns
+
+```yaml
+sensitivity:
+  paths:
+    - {path: ~/work/customers}                 # and every folder below it
+    - {path: ~/work/secrets, action: block}
+  patterns:
+    - {name: customer-number, regex: '\bCUST-\d{6}\b'}
+```
+
+- A prompt typed in a listed folder stays on the local model (`local`, the default) or is refused
+  (`block`), whatever it says. Links to the folder count too. The decision log keeps no prompt text.
+- Trivium looks at the folder you are in, not at paths you name in a prompt typed elsewhere.
+- A folder that does not exist protects nothing; Trivium says so when it starts.
+- The name of a pattern is shown and logged, so do not put anything sensitive in it.
+
+The terminal app's history keeps the same text as the decision log. Older history is cleaned the next
+time the app starts.
 
 What it does not do:
 

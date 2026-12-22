@@ -1,27 +1,35 @@
 """Make a prompt safe before it goes anywhere: the router, the decision log or a model.
 
-Four kinds of findings, each with its own action in the config's `guard` block:
+Six kinds of findings, each with its own action in the config's `guard` block:
   secrets    keys, tokens, passwords and private keys, recognised by their shape
   hidden     invisible characters that can hide instructions in pasted text
   injection  text that poses as something other than the user's own words: chat control tokens, role
              tags and labels, claims of authority, orders to drop earlier instructions, encoded blocks
-  personal   payment card numbers and IBANs, checked by their checksum
+  personal   payment card numbers, IBANs and Dutch citizen service numbers (BSN), checked by their checksum
+  contact    e-mail addresses and phone numbers
+  custom     your own patterns, from `sensitivity.patterns` in the config
+
+A folder in `sensitivity.paths` counts as a finding for every prompt typed in it.
 
 The action `local` lets a prompt go to the local model only. `check` enforces it where a command for a
 cloud model is built, so no route around the router (--to, --via, a pick, the API) can skip it.
 
-Pure functions: no model, no I/O. The patterns are heuristics: they miss secrets without a known
+No model and no I/O, apart from comparing folders. The patterns are heuristics: they miss secrets without a known
 shape, and a finding is never printed or logged, only its kind.
 """
 
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 
 from . import config
 
 ACTIONS = ["off", "warn", "redact", "local", "block"]
-DEFAULTS = {"secrets": "redact", "hidden": "redact", "injection": "warn", "personal": "warn"}
+DEFAULTS = {"secrets": "redact", "hidden": "redact", "injection": "warn", "personal": "warn",
+            "contact": "warn", "custom": "local"}
+FOLDER_ACTIONS = ["local", "block"]
 
 # (kind, pattern). With a group, only the group is the secret; without, the whole match.
 SECRETS = [
@@ -35,7 +43,7 @@ SECRETS = [
     ("stripe-key", re.compile(r"\b[sr]k_live_[0-9A-Za-z]{16,}")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")),
     ("bearer-token", re.compile(r"(?i)\bbearer\s+([A-Za-z0-9._~+/=-]{20,})")),
-    ("url-password", re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:([^\s@/]{3,})@")),
+    ("url-password", re.compile(r"\b[a-z][a-z0-9+.-]{0,30}://[^\s:/@]+:([^\s@/]{3,})@")),
     ("password", re.compile(
         # No \b in front: DB_PASSWORD and PASSWORD_PROD are names too.
         r"(?i)(?<![A-Za-z])(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token)"
@@ -73,6 +81,16 @@ INJECTION = [
 HIDDEN = re.compile("[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]+")
 
 CARD = re.compile(r"(?<![\w-])\d(?:[ -]?\d){12,18}(?![\w-])")
+# Nine digits, also written 1112.22.333. One in eleven random nine-digit numbers passes the check too.
+BSN = re.compile(r"(?<![\w.,+-])(?:\d{9}|\d{4}([. ])\d{2}\1\d{3})(?![\w-]|[.,]\d)")
+# Every part has a length limit, so a long run of letters cannot make the search slow.
+EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2,24}(?![A-Za-z0-9-])")
+# git@github.com is not a person, and icon@2x.png is a file.
+_NOT_EMAIL = re.compile(r"(?i)^git@|\.(?:png|jpe?g|gif|webp|svg)$")
+PHONE = re.compile(
+    r"(?<![\w.+-])(?:(?:\+|00)[1-9]\d{0,2}(?:[ .()-]{0,2}\d){7,12}"        # international
+    r"|0[1-9]\d{8}|06(?:[ -]\d{8}|(?:[ -]\d{2}){4})"                       # Dutch, without country code
+    r"|0[1-9]\d[ -]\d{3}[ -]?\d{2}[ -]?\d{2}|0[1-9]\d{2}[ -]\d{3}[ -]?\d{3})(?![\w-]|[.:]\d)")
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
 
 
@@ -99,8 +117,14 @@ def _iban(text: str) -> bool:
     return int("".join(str(int(c, 36)) for c in s[4:] + s[:4])) % 97 == 1
 
 
-def scan(prompt: str) -> list[tuple[str, str, int, int]]:
-    """(category, kind, start, end) per finding, in order and without overlaps."""
+def _bsn(text: str) -> bool:
+    d = [int(c) for c in text if c.isdigit()]
+    return any(d) and (sum(n * w for n, w in zip(d, range(9, 1, -1))) - d[8]) % 11 == 0
+
+
+def scan(prompt: str, patterns: list[dict] | None = None) -> list[tuple[str, str, int, int]]:
+    """(category, kind, start, end) per finding, in order. Findings of one category never overlap;
+    those of different categories can, because each may have its own action."""
     found = []
     for kind, pattern in SECRETS:
         for m in pattern.finditer(prompt):
@@ -119,49 +143,102 @@ def scan(prompt: str) -> list[tuple[str, str, int, int]]:
     for m in IBAN.finditer(prompt):
         if _iban(m.group()):
             found.append(("personal", "iban", m.start(), m.end()))
+    # The password in postgres://app:secret@db.example is no e-mail address, and digits of an IBAN are no
+    # phone number; nine digits inside a phone number are no BSN.
+    taken = list(found)
+    contact = [("contact", kind, m.start(), m.end()) for kind, pattern in (("email", EMAIL), ("phone", PHONE))
+               for m in pattern.finditer(prompt) if not (kind == "email" and _NOT_EMAIL.search(m.group()))]
+    contact = [c for c in contact if not _overlaps(c, [t for t in taken if t[0] in ("secrets", "personal")])]
+    for m in BSN.finditer(prompt):
+        bsn = ("personal", "bsn", m.start(), m.end())
+        if _bsn(m.group()) and not _overlaps(bsn, contact + taken):
+            found.append(bsn)
+    found += contact
+    for p in patterns or []:
+        found += [("custom", p["name"], m.start(), m.end()) for m in re.finditer(p["regex"], prompt)
+                  if m.end() > m.start()]
     found.sort(key=lambda f: (f[2], -f[3]))
-    kept, end = [], 0
-    for f in found:  # the earliest and then the longest finding wins where two overlap
-        if f[2] >= end:
+    kept, end = [], {}
+    for f in found:  # the earliest and then the longest finding of a category wins where two overlap
+        if f[2] >= end.get(f[0], 0):
             kept.append(f)
-            end = f[3]
+            end[f[0]] = f[3]
     return kept
+
+
+def _overlaps(finding: tuple, others: list[tuple]) -> bool:
+    return any(finding[2] < o[3] and o[2] < finding[3] for o in others)
+
+
+def _patterns(cfg: dict) -> list[dict]:
+    return (cfg.get("sensitivity") or {}).get("patterns") or []
+
+
+def folder(cfg: dict, cwd: str | None) -> dict | None:
+    """The finding for a prompt typed in a sensitive folder or below it; the strictest entry wins."""
+    if cwd is None:
+        return None
+    here = Path(cwd).expanduser().resolve()
+    hits = []
+    for entry in (cfg.get("sensitivity") or {}).get("paths") or []:
+        wanted = Path(entry["path"]).expanduser()
+        for part in (here, *here.parents):
+            try:  # samefile also sees through links and through upper and lower case on a Mac
+                same = os.path.samefile(part, wanted)
+            except OSError:
+                same = False
+            if same:
+                hits.append(entry.get("action", "local"))
+                break
+    if not hits:
+        return None
+    return {"category": "folder", "kind": "sensitive-folder", "action": max(hits, key=ACTIONS.index), "count": 1}
 
 
 def actions(cfg: dict) -> dict:
     return {**DEFAULTS, **(cfg.get("guard") or {})}
 
 
-def apply(cfg: dict, prompt: str) -> tuple[str, list[dict]]:
+def apply(cfg: dict, prompt: str, cwd: str | None = None) -> tuple[str, list[dict]]:
     """The prompt that may go on, and what was found: [{"category", "kind", "action", "count"}].
 
     Raises Blocked when a finding's category is set to block."""
     todo = actions(cfg)
-    findings = [f for f in scan(prompt) if todo[f[0]] != "off"]
+    findings = [f for f in scan(prompt, _patterns(cfg)) if todo[f[0]] != "off"]
     summary: dict[tuple, dict] = {}
     for category, kind, _, _ in findings:
         entry = summary.setdefault((category, kind), {"category": category, "kind": kind,
                                                        "action": todo[category], "count": 0})
         entry["count"] += 1
     report = list(summary.values())
+    if place := folder(cfg, cwd):
+        report.append(place)
     blocked = [r for r in report if r["action"] == "block"]
     if blocked:
-        raise Blocked("the prompt holds " + describe(blocked, verb=False)
-                      + "; remove it, or change the `guard` setting in your targets.yaml")
+        raise Blocked(f"the prompt {_why(blocked)}; remove it, or change the "
+                      "`guard` or `sensitivity` setting in your targets.yaml")
     return _redact(prompt, [f for f in findings if todo[f[0]] == "redact"]), report
 
 
 def _redact(prompt: str, findings: list[tuple[str, str, int, int]]) -> str:
-    for category, kind, start, end in reversed(findings):
-        prompt = prompt[:start] + ("" if category == "hidden" else f"[REDACTED:{kind}]") + prompt[end:]
+    spans: list[list] = []
+    for category, kind, start, end in findings:
+        if spans and start < spans[-1][1]:  # overlapping findings of two categories: one placeholder
+            spans[-1][1] = max(spans[-1][1], end)
+        else:
+            spans.append([start, end, "" if category == "hidden" else f"[REDACTED:{kind}]"])
+    for start, end, placeholder in reversed(spans):
+        prompt = prompt[:start] + placeholder + prompt[end:]
     return prompt
 
 
-def for_log(cfg: dict, prompt: str) -> str:
+def for_log(cfg: dict, prompt: str, report: list[dict]) -> str:
     """The prompt as the decision log may keep it: the local model may read a `local` finding, but the
-    log must not collect them."""
+    log must not collect them. Of a prompt from a sensitive folder nothing is kept."""
+    if any(r["category"] == "folder" for r in report):
+        return ""
     todo = actions(cfg)
-    return _redact(prompt, [f for f in scan(prompt) if todo[f[0]] == "local"])
+    return _redact(prompt, [f for f in scan(prompt, _patterns(cfg)) if todo[f[0]] == "local"])
 
 
 def local_only(report: list[dict]) -> list[dict]:
@@ -172,7 +249,7 @@ def local_only(report: list[dict]) -> list[dict]:
 def check(report: list[dict], vendor: str) -> None:
     """Raise LocalOnly when a prompt with these findings must not go to this vendor."""
     if vendor != "local" and (kept := local_only(report)):
-        raise LocalOnly(f"the prompt holds {describe(kept, verb=False)}, and your `guard` setting keeps that "
+        raise LocalOnly(f"the prompt {_why(kept)}, and your config keeps that "
                         f"on the local model; it was not sent to {vendor}")
 
 
@@ -185,9 +262,15 @@ def local_target(cfg: dict, report: list[dict]) -> str | None:
         return None
     names = [n for n, t in cfg["targets"].items() if t["vendor"] == "local"]
     if not names or not config.answers_locally(cfg):
-        raise LocalOnly(f"the prompt holds {describe(kept, verb=False)}, and your `guard` setting keeps that on "
+        raise LocalOnly(f"the prompt {_why(kept)}, and your config keeps that on "
                         "the local model, but this setup has no local model that can answer; nothing was sent")
     return names[0]
+
+
+def _why(report: list[dict]) -> str:
+    held = [r for r in report if r["category"] != "folder"]
+    parts = ["holds " + describe(held, verb=False)] if held else []
+    return " and ".join(parts + (["comes from a sensitive folder"] if len(held) < len(report) else []))
 
 
 def describe(report: list[dict], verb: bool = True) -> str:

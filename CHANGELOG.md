@@ -10,6 +10,19 @@ What changed in Trivium, newest first. Dates are the day the change was pushed t
   sent to a cloud model, also with `--to`, `--via`, `--no-local`, a pick or `/api/run`, and when the
   router fails. The decision log keeps a placeholder. Set it per kind, for example `personal: local`; the
   shipped defaults do not change.
+- **Sensitive folders and your own patterns:** `sensitivity.paths` keeps every prompt typed in a folder on
+  the local model, or refuses it; `sensitivity.patterns` adds patterns under the new kind `custom`.
+- **More kinds:** BSNs under `personal`, and e-mail addresses and phone numbers under `contact` (`warn`).
+
+### Fixed
+
+- **Terminal app history:** the `history` file kept prompts as typed, secrets included. It now keeps the
+  same text as the decision log, and cleans what older versions wrote the next time the app starts.
+- **Slow scan:** a pasted text of a few hundred kilobytes such as `a.a.a.` could keep the guard busy for tens
+  of seconds.
+- **Overlapping findings:** a secret inside text that looks like an injection was reported as the injection
+  only, and passed on. Both now count.
+- New decision logs and the history file are readable by their owner only.
 
 ## v0.6.0, 2026-11-30
 

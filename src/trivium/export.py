@@ -39,12 +39,15 @@ def rows_from_log(records: list[dict], cfg: dict, only_rated: bool = False,
     # The terminal app and the dashboard log a separate "pick" when another target is chosen.
     picks = {r["decision"]: r["target"] for r in records if r.get("type") == "pick"}
     rows: dict[tuple, dict] = {}
-    skipped = {"no router answers": 0, "unrated": 0, "before --since": 0, "unknown questions": 0}
+    skipped = {"no router answers": 0, "unrated": 0, "before --since": 0, "prompt not kept": 0, "unknown questions": 0}
     for r in records:
         if r.get("type") != "decision":
             continue
         if since and r.get("ts", 0) < since:
             skipped["before --since"] += 1
+            continue
+        if not r.get("prompt"):
+            skipped["prompt not kept"] += 1  # typed in a sensitive folder
             continue
         answers = r.get("answers") or {}
         if not answers:

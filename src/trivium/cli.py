@@ -174,7 +174,7 @@ def run(argv: list[str]) -> int:
     cfg = config.load()
     # Before anything else: what the guard removes must not reach the router, the log or a model.
     try:
-        prompt, guarded = guard.apply(cfg, prompt)
+        prompt, guarded = guard.apply(cfg, prompt, os.getcwd())
         # Before a model is loaded or a System One server is called.
         only = guard.local_target(cfg, guarded)
         if only and (args.no_local or args.via):
@@ -231,7 +231,7 @@ def run(argv: list[str]) -> int:
     else:
         print(describe(cfg, decision, elapsed, args.verbose or args.dry), file=sys.stderr)
     log.append({
-        "type": "decision", "prompt": guard.for_log(cfg, prompt), "cwd": cwd, "repo": repo, "backend": name,
+        "type": "decision", "prompt": guard.for_log(cfg, prompt, guarded), "cwd": cwd, "repo": repo, "backend": name,
         "answers": decision.answers, "scores": decision.scores, "routed": routed,
         "target": decision.target, "reason": decision.reason, "via": args.via, "manual": bool(args.to or picked),
         "one_shot": args.one_shot, "route_ms": elapsed and round(elapsed * 1000, 1), "guard": guarded,

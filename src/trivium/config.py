@@ -106,6 +106,11 @@ def load(path: Path | None = None) -> dict:
         # Fitted values override the config's calibration block, backend by backend.
         cfg["calibration"] = {**(cfg.get("calibration") or {}), **(yaml.safe_load(written.read_text()) or {})}
     validate(cfg)
+    for entry in (cfg.get("sensitivity") or {}).get("paths") or []:
+        if not Path(entry["path"]).expanduser().is_dir() and entry["path"] not in _warned:
+            _warned.add(entry["path"])
+            print(f"trivium: sensitivity.paths: {entry['path']} is not a folder here, so it protects nothing",
+                  file=sys.stderr)
     return cfg
 
 
@@ -226,11 +231,29 @@ def validate(cfg: dict) -> None:
         for option, w in (weights or {}).items():
             if option not in questions[qid]["options"] or not (isinstance(w, (int, float)) and w > 0):
                 raise ValueError(f"option_weights.{qid}.{option}: needs a known option and a positive number")
-    from .guard import ACTIONS, DEFAULTS
+    from .guard import ACTIONS, DEFAULTS, FOLDER_ACTIONS
 
     for category, action in (cfg.get("guard") or {}).items():
         if category not in DEFAULTS or action not in ACTIONS:
             raise ValueError(f"guard.{category}: needs one of {sorted(DEFAULTS)} and one of {ACTIONS}")
+    sensitivity = cfg.get("sensitivity") or {}
+    if not isinstance(sensitivity, dict) or set(sensitivity) - {"paths", "patterns"}:
+        raise ValueError("sensitivity: needs `paths`, `patterns` or both")
+    for entry in sensitivity.get("paths") or []:
+        if (not isinstance(entry, dict) or set(entry) - {"path", "action"} or not isinstance(entry.get("path"), str)
+                or not Path(entry["path"]).expanduser().is_absolute()
+                or entry.get("action", "local") not in FOLDER_ACTIONS):
+            raise ValueError(f"sensitivity.paths: {entry!r} needs an absolute `path` and an action from {FOLDER_ACTIONS}")
+    for entry in sensitivity.get("patterns") or []:
+        if (not isinstance(entry, dict) or set(entry) != {"name", "regex"} or not isinstance(entry["regex"], str)
+                or not isinstance(entry["name"], str) or not _PLAIN.fullmatch(entry["name"])):
+            raise ValueError(f"sensitivity.patterns: {entry!r} needs a plain `name` and a `regex`")
+        try:
+            empty = re.compile(entry["regex"]).search("")
+        except re.error as error:
+            raise ValueError(f"sensitivity.patterns.{entry['name']}: {error}") from error
+        if empty:
+            raise ValueError(f"sensitivity.patterns.{entry['name']}: the regex also matches empty text")
     for qid in cfg.get("min_confidence", {}):
         if qid not in questions:
             raise ValueError(f"min_confidence: unknown question {qid!r}")
