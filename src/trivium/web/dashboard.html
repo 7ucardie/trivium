@@ -147,6 +147,10 @@ td.num { text-align:right; font-variant-numeric:tabular-nums; }
       <button id="oneshot">One-shot answer here</button>
       <span class="hint" id="run-hint"></span>
     </div>
+    <div id="approve" role="group" aria-labelledby="approve-text" hidden style="margin-top:10px">
+      <div class="warn" id="approve-text"></div>
+      <div class="row" id="approve-choices" style="margin-top:6px"></div>
+    </div>
     <div class="hint" id="run-status" aria-live="polite"></div>
     <pre class="out" id="out" hidden></pre>
     <div class="row rate" id="rate" hidden style="margin-top:10px">
@@ -262,10 +266,11 @@ function showDecision() {
   $("out").hidden = true; $("out").textContent = "";
   $("rate").hidden = true; $("rate-done").textContent = ""; $("should").hidden = true;
   $("run-error").textContent = "";
+  $("approve").hidden = true;
   $("d-meta").textContent = `${Math.round(d.route_ms)} ms · ${d.reason}` + (d.repo ? ` · repo ${d.repo}` : "");
   $("d-unsure").textContent = d.unsure.length ? "Unsure about " + d.unsure.join(", ") + ": sent to the fallback" : "";
   $("d-guard").textContent = (d.guard || []).length
-    ? "Guard: " + d.guard.map(g => `${{ redact: "redacted", local: "kept local for" }[g.action] || "found"} ${g.count} ${g.kind}`).join(", ")
+    ? "Guard: " + d.guard.map(g => `${{ redact: "redacted", local: "kept local for", confirm: "asks before sending" }[g.action] || "found"} ${g.count} ${g.kind}`).join(", ")
     : "";
   const alts = $("d-alts");
   alts.replaceChildren();
@@ -312,14 +317,44 @@ function updateChosen() {
 async function choose(name) {
   if (name === chosen) return;
   chosen = name;
+  $("approve").hidden = true;
   updateChosen();
   if (name !== current.target.name) {
     try { await api("/api/pick", { id: current.id, target: name }); loadRecent(); } catch (e) { $("run-error").textContent = e.message; }
   }
 }
 
-async function run(mode) {
+// Ask before a cloud model gets a prompt with something sensitive in it. The server refuses it otherwise.
+function askApproval(mode) {
+  const t = targets.find((x) => x.name === chosen) || current.target;
+  const labels = { local: "Keep local", redact: "Redact and send", once: "Send as it is, once" };
+  $("approve-text").textContent = `May be sensitive: ${current.needs_approval.found}. Destination: ${t.model} (${t.vendor}, cloud).`;
+  const row = $("approve-choices");
+  row.replaceChildren();
+  const close = () => { $("approve").hidden = true; };
+  for (const choice of current.needs_approval.choices) {
+    const b = el("button", { textContent: labels[choice] });
+    b.onclick = async () => {
+      close();
+      try {
+        const r = await (await api("/api/approve", { id: current.id, target: chosen, choice })).json();
+        if (choice === "redact") current.needs_approval = null;
+        chosen = r.target.name;
+        updateChosen();
+        run(r.target.vendor === "local" ? "oneshot" : mode, true);
+      } catch (e) { $("run-error").textContent = e.message; }
+    };
+    row.append(b);
+  }
+  row.append(el("button", { textContent: "Send nothing", onclick: close }));
+  $("approve").hidden = false;
+  row.firstChild.focus();
+}
+
+async function run(mode, approved) {
   $("run-error").textContent = "";
+  const vendor = (targets.find((x) => x.name === chosen) || current.target).vendor;
+  if (current.needs_approval && vendor !== "local" && !approved) { askApproval(mode); return; }
   const body = { id: current.id, target: chosen, mode };
   if (mode === "terminal") {
     try {

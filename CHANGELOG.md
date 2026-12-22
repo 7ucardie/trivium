@@ -15,9 +15,16 @@ What changed in Trivium, newest first. Dates are the day the change was pushed t
 - **More kinds:** national identification numbers of 55 countries under `personal`, and e-mail addresses and
   phone numbers of all countries under `contact` (`warn`). `sensitivity.countries` makes the guard stricter
   for your own countries. The phone data is Google's libphonenumber (Apache 2.0); there is no new dependency.
+- **Guard action `confirm`:** you are asked before a cloud model gets a prompt with such a finding, on the
+  command line, in the terminal app and in the dashboard. Keep it local, redact it, send it once, or send
+  nothing. Other applications use `/api/approve`; `/api/run` answers 409 until then.
+- **Guard kind `uncertain`** (off): plain numbers that are a valid identification number in some country.
 
 ### Fixed
 
+- **`ask --ask` never asked** on macOS and Linux: it could not open the terminal and kept the router's choice
+  without saying so. The same goes for `router.ask_when_unsure`.
+- **`off` in the `guard` block** was refused, because YAML reads a plain `off` as false.
 - **IBANs** in small letters, or followed by a word in capitals, were missed.
 - **Terminal app history:** the `history` file kept prompts as typed, secrets included. It now keeps the
   same text as the decision log, and cleans what older versions wrote the next time the app starts.

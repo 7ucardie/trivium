@@ -13,5 +13,6 @@ trivium · ~/workspaces/billing-service (billing-service) · semif · /help for 
 
 Enter opens the chosen tool right there, and you come back to trivium when you exit it. After each run
 it asks whether that was the right model (`g`, or `b` and what it should have been), which is what
-`ask export` later turns into tuning data. `/cd DIR` switches project; history is kept between runs, without what the
+`ask export` later turns into tuning data. If the
+[guard](../reference/configuration.md#approval) wants your approval, it asks after Enter or `p`. `/cd DIR` switches project; history is kept between runs, without what the
 [guard](../reference/configuration.md#guard) removes or keeps local.

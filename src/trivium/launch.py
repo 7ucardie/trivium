@@ -32,13 +32,13 @@ def resolve(cmd: list[str]) -> list[str]:
 
 def argv(target: dict, prompt: str, *, one_shot: bool, guarded: list[dict], stream: bool = False) -> list[str]:
     """guarded is what the guard found in this prompt. Every command for a cloud model is built here, so
-    this is where a prompt that must stay local is stopped, whoever chose the target.
+    this is where a prompt that must stay local, or that nobody agreed to yet, is stopped.
 
     stream=True (one-shot only) asks for the CLIs' JSON event streams; see stream.py."""
     from .stream import claude_flags
 
     vendor, model, effort = target["vendor"], target["model"], target.get("effort")
-    guard.check(guarded, vendor)
+    guard.check(guarded, target)
     if vendor == "claude":
         cmd = ["claude", "--model", model]
         if effort:
