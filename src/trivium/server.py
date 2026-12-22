@@ -28,7 +28,7 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
     router = session.Router(cfg=cfg, engine=engine)
     runtime = getattr(engine, "runtime", None) or getattr(getattr(engine, "semif", None), "runtime", "n/a")
     stats = {"started": time.time(), "routes": 0, "generates": 0, "errors": 0, "route_ms": deque(maxlen=500)}
-    stats_lock = threading.Lock()
+    stats_lock, approval_lock = threading.Lock(), threading.Lock()
     api_token = security.token()
     extra_origins = cfg["router"].get("allowed_origins") or []
     decisions: OrderedDict[str, dict] = OrderedDict()  # decisions made through the API, by id
@@ -172,8 +172,13 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
                     return self._json(200, d)
                 if path == "/api/pick":
                     d = self._decision(body)
-                    guard.check(d["guard"], cfg["targets"][policy.resolve_to(cfg, body["target"])]["vendor"])
+                    guard.check_local(d["guard"], cfg["targets"][policy.resolve_to(cfg, body["target"])]["vendor"])
                     return self._json(200, router.pick(d["id"], body["target"]))
+                if path == "/api/approve":
+                    d = self._decision(body)
+                    with approval_lock:
+                        target = router.approve(d, body.get("target") or d["target"]["name"], body["choice"])
+                    return self._json(200, {"target": router.target_info(target), "prompt": d["prompt"], "guard": d["guard"]})
                 if path == "/api/rate":
                     router.rate(body["id"], body["verdict"], body.get("should"))
                     return self._json(200, {"ok": True})
@@ -186,15 +191,22 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
                     target = body.get("target") or d["target"]["name"]
                     if target not in cfg["targets"]:
                         raise ValueError(f"unknown target {target!r}")
+                    with approval_lock:  # an approval is for one run, also when two calls come at once
+                        prompt, guarded = d["prompt"], d["guard"]
+                        guard.check(guarded, cfg["targets"][target])
+                        d["guard"] = guard.withdraw(guarded)
+                        d["needs_approval"] = router.approval(d["guard"])
                     if body.get("mode") == "terminal":
-                        script = router.open_in_terminal(target, d["prompt"], d["cwd"], d["guard"])
+                        script = router.open_in_terminal(target, prompt, d["cwd"], guarded)
                         return self._json(200, {"opened": True, "target": target, "script": script and str(script)})
                     count("generates")
                     # One JSON object per line: {"kind": "text" | "status" | "error", "text": ...}
                     events = (json.dumps({"kind": k, "text": t}) + "\n"
-                              for k, t in router.one_shot(target, d["prompt"], d["cwd"], d["guard"]))
+                              for k, t in router.one_shot(target, prompt, d["cwd"], guarded))
                     return self._stream(events, "application/x-ndjson")
                 self._json(404, {"error": "not found"})
+            except guard.NeedsApproval as error:
+                self._json(409, {"error": str(error), "needs_approval": router.approval(self._decision(body)["guard"])})
             except PermissionError as error:
                 self._json(415, {"error": str(error)})
             except LookupError as error:

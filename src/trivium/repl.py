@@ -230,9 +230,30 @@ class App:
                 self.out(dim("  dropped"))
                 return ""
             elif k in ("\n", "p"):
-                self.execute(d, current, one_shot=(k == "p"))
+                target = self.ask_approval(d, current)
+                if target is None:
+                    self.show(d, current)
+                    continue
+                self.execute(d, target, one_shot=(k == "p"))
                 self.ask_rating(d)
                 return ""
+
+    def ask_approval(self, d: dict, target: str) -> str | None:
+        """Let the person decide about a prompt that needs it. Returns the target to run, or None."""
+        info = self.router.cfg["targets"][target]
+        waiting = session.guard.pending(d["guard"], info)
+        if not waiting:
+            return target
+        self.out(warn(f"  may be sensitive: {session.guard.describe(waiting, verb=False)}"))
+        self.out(f"  destination: {info['model']} ({info['vendor']}, cloud)")
+        keys = {"l": ("local", "keep local"), "r": ("redact", "redact and send"), "o": ("once", "send once")}
+        keys = {k: v for k, v in keys.items() if v[0] in d["needs_approval"]["choices"]}
+        self.out(dim("    " + " · ".join(f"{k} {text}" for k, (_, text) in keys.items()) + " · any other key sends nothing"))
+        k = self.key()
+        if k not in keys:
+            self.out(dim("  not sent"))
+            return None
+        return self.router.approve(d, target, keys[k][0])
 
     def execute(self, d: dict, target: str, one_shot: bool) -> None:
         cmd = self.router.command(target, d["prompt"], one_shot=False, guarded=d["guard"])

@@ -50,7 +50,7 @@ class Router:
         prompt, guarded = guard.apply(self.cfg, prompt, cwd)
         only = guard.local_target(self.cfg, guarded)
         repo = state.repo_name(cwd)
-        decision, elapsed = cli.route(self.cfg, self.engine, prompt, repo, self.name)
+        decision, elapsed = cli.route(self.cfg, self.engine, guard.for_router(self.cfg, prompt), repo, self.name)
         routed = decision.target
         if only:
             if not decision.answers:
@@ -75,8 +75,32 @@ class Router:
             "target": self.target_info(decision.target), "reason": decision.reason,
             "unsure": decision.unsure, "answers": decision.answers,
             "alternatives": alternatives[:4], "route_ms": round(elapsed * 1000, 1), "guard": guarded,
-            "kept_local": bool(only),
+            "kept_local": bool(only), "needs_approval": self.approval(guarded),
         }
+
+    def approval(self, guarded: list[dict]) -> dict | None:
+        """What a person must agree to before any cloud model gets the prompt, and what they may choose."""
+        cloud = {"vendor": "any", "model": None}
+        waiting = guard.pending(guarded, cloud)
+        if not waiting:
+            return None
+        local = ["local"] if guard.can_stay_local(self.cfg) else []
+        return {"found": guard.describe(waiting, verb=False), "choices": local + guard.choices(guarded, cloud)}
+
+    def approve(self, d: dict, target: str, choice: str) -> str:
+        """Carry out what a person chose for this decision, in place. Returns the target to run."""
+        info = self.cfg["targets"][target]
+        if not guard.pending(d["guard"], info):
+            raise ValueError("nothing to approve for this target")
+        if choice == "local":
+            if not guard.can_stay_local(self.cfg):
+                raise ValueError("this setup has no local model that can answer")
+            target = guard.local_name(self.cfg)
+        else:
+            d["prompt"], d["guard"] = guard.settle(self.cfg, d["prompt"], d["guard"], choice, info)
+        d["needs_approval"] = self.approval(d["guard"])
+        log.append({"type": "approval", "decision": d["id"], "choice": choice, "target": target})
+        return target
 
     def pick(self, decision_id: str, target: str) -> dict:
         """Record that a different target than the router's was chosen for this decision."""

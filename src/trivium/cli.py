@@ -125,30 +125,79 @@ def describe(cfg: dict, decision: policy.Decision, elapsed: float | None, verbos
     return line
 
 
+class Terminal:
+    """The terminal itself, also when stdin or stdout is a pipe. Two files, because Python cannot open one
+    terminal for reading and writing at once: open("/dev/tty", "r+") fails with "not seekable"."""
+
+    def __init__(self, reader: str, writer: str):
+        self.reader = open(reader)
+        self.writer = open(writer, "w")
+        self.fileno, self.isatty, self.readline = self.reader.fileno, self.reader.isatty, self.reader.readline
+        self.write, self.flush = self.writer.write, self.writer.flush
+
+
+def open_tty() -> Terminal | None:
+    """None when there is no terminal (a script or a service)."""
+    try:
+        return Terminal("CONIN$", "CONOUT$") if os.name == "nt" else Terminal("/dev/tty", "/dev/tty")
+    except OSError:
+        return None
+
+
 def pick(cfg: dict, decision: policy.Decision, tty=None) -> str | None:
     """Show the likeliest targets and read a choice from the terminal. None keeps the decision."""
     options = policy.alternatives(cfg, decision.answers)[:3]
+    tty = tty or open_tty()
     if tty is None:
-        try:
-            if os.name == "nt":
-                import io
-
-                tty = io.TextIOWrapper(io.BufferedRWPair(open("CONIN$", "rb"), open("CONOUT$", "wb")),
-                                       line_buffering=True)
-            else:
-                tty = open("/dev/tty", "r+")
-        except OSError:
-            return None  # no terminal (a pipe or a script): keep the router's decision
-    with tty:
-        tty.write("trivium: pick a target\n")
-        for i, (name, p) in enumerate(options, 1):
-            tty.write(f"  {i}) {name:<16} {cfg['targets'][name]['model']:<20} {p:5.0%}\n")
-        tty.write(f"  Enter keeps {decision.target}: ")
-        tty.flush()
-        answer = tty.readline().strip()
+        return None  # keep the router's decision
+    tty.write("trivium: pick a target\n")
+    for i, (name, p) in enumerate(options, 1):
+        tty.write(f"  {i}) {name:<16} {cfg['targets'][name]['model']:<20} {p:5.0%}\n")
+    tty.write(f"  Enter keeps {decision.target}: ")
+    tty.flush()
+    answer = tty.readline().strip()
     if answer.isdigit() and 1 <= int(answer) <= len(options):
         return options[int(answer) - 1][0]
     return None
+
+
+def read_answer(tty, seconds: float) -> str:
+    """One line from the terminal, or "" when none came in time."""
+    if os.name != "nt":
+        import select
+
+        return tty.readline() if select.select([tty], [], [], seconds)[0] else ""
+    import threading
+
+    got: list[str] = []
+    reader = threading.Thread(target=lambda: got.append(tty.readline()), daemon=True)
+    reader.start()
+    reader.join(seconds)
+    return got[0] if got else ""
+
+
+def approve(cfg: dict, guarded: list[dict], target: dict, tty=None) -> str:
+    """Ask on the terminal whether a cloud model may get this prompt: "local", "redact", "once" or "cancel".
+    No terminal, no answer in time or anything else than one of the keys is "cancel"."""
+    tty = tty or open_tty()
+    if tty is None:
+        return "cancel"
+    keys = {"r": ("redact", "redact it and send"), "o": ("once", "send it as it is, once")}
+    keys = {k: v for k, v in keys.items() if v[0] in guard.choices(guarded, target)}
+    if guard.can_stay_local(cfg):
+        keys = {"l": ("local", "keep it local"), **keys}
+    if os.name != "nt" and tty.isatty():
+        import termios
+
+        termios.tcflush(tty, termios.TCIFLUSH)  # what was typed or pasted before the question is no answer
+    tty.write(f"trivium: may be sensitive: {guard.describe(guard.pending(guarded, target), verb=False)}\n"
+              f"  destination: {target['model']} ({target['vendor']}, cloud)\n  "
+              + "   ".join(f"{k}) {text}" for k, (_, text) in keys.items()) + "   Enter) send nothing: ")
+    tty.flush()
+    answer = read_answer(tty, (cfg.get("sensitivity") or {}).get("confirm_timeout", 60)).strip().lower()
+    if not answer:
+        tty.write("\n")
+    return keys[answer][0] if answer in keys else "cancel"
 
 
 def run(argv: list[str]) -> int:
@@ -178,9 +227,9 @@ def run(argv: list[str]) -> int:
         # Before a model is loaded or a System One server is called.
         only = guard.local_target(cfg, guarded)
         if only and (args.no_local or args.via):
-            guard.check(guarded, args.via or "a cloud model")
+            guard.check_local(guarded, args.via or "a cloud model")
         if only and args.to:
-            guard.check(guarded, cfg["targets"][policy.resolve_to(cfg, args.to)]["vendor"])
+            guard.check_local(guarded, cfg["targets"][policy.resolve_to(cfg, args.to)]["vendor"])
     except guard.Blocked as error:
         print(f"trivium: blocked: {error}", file=sys.stderr)
         return 2
@@ -195,7 +244,7 @@ def run(argv: list[str]) -> int:
         decision = policy.Decision(policy.resolve_to(cfg, args.to), "manual --to")
     else:
         engine = backend(cfg)
-        decision, elapsed = route(cfg, engine, prompt, repo, name)
+        decision, elapsed = route(cfg, engine, guard.for_router(cfg, prompt), repo, name)
         if only and not decision.answers:
             print("trivium: blocked: the router failed and the prompt must stay local; nothing was sent",
                   file=sys.stderr)
@@ -216,29 +265,44 @@ def run(argv: list[str]) -> int:
     if no_local and cfg["targets"][decision.target]["vendor"] == "local":
         decision.target = policy.via(cfg, decision.target, "claude")
 
+    waiting = guard.pending(guarded, cfg["targets"][decision.target])
+    choice = None
+    if waiting and not args.dry:
+        choice = approve(cfg, guarded, cfg["targets"][decision.target])
+        if choice == "local":
+            only = guard.local_name(cfg)
+            policy.keep_local(decision, only, "you chose so")
+        elif choice != "cancel":
+            prompt, guarded = guard.settle(cfg, prompt, guarded, choice, cfg["targets"][decision.target])
+
     if args.json:
         target = cfg["targets"][decision.target]
         print(json.dumps({
             "target": decision.target, "vendor": target["vendor"], "model": target["model"],
             "effort": target.get("effort"), "reason": decision.reason, "unsure": decision.unsure,
             "routed": routed, "backend": name, "route_ms": elapsed and round(elapsed * 1000, 1),
-            "guard": guarded, "kept_local": bool(only),
+            "guard": guarded, "kept_local": bool(only), "needs_approval": bool(waiting),
             "answers": decision.answers,
             "alternatives": [(only, 1.0)] if only else policy.alternatives(cfg, decision.answers) if decision.answers else [],
-            "command": None if target["vendor"] == "local" else launch.argv(
+            "command": None if target["vendor"] == "local" or waiting else launch.argv(
                 target, prompt, one_shot=args.one_shot, guarded=guarded),
         }, indent=2))
     else:
         print(describe(cfg, decision, elapsed, args.verbose or args.dry), file=sys.stderr)
+        if waiting and args.dry:
+            print("  needs your approval before it is sent", file=sys.stderr)
     log.append({
         "type": "decision", "prompt": guard.for_log(cfg, prompt, guarded), "cwd": cwd, "repo": repo, "backend": name,
         "answers": decision.answers, "scores": decision.scores, "routed": routed,
         "target": decision.target, "reason": decision.reason, "via": args.via, "manual": bool(args.to or picked),
         "one_shot": args.one_shot, "route_ms": elapsed and round(elapsed * 1000, 1), "guard": guarded,
-        "kept_local": bool(only),
+        "kept_local": bool(only), **({"approval": choice} if choice else {}),
     })
     if args.dry:
         return 0
+    if choice == "cancel":
+        print("trivium: not approved; nothing was sent", file=sys.stderr)
+        return 2
 
     target = cfg["targets"][decision.target]
     if target["vendor"] == "local" or args.one_shot:

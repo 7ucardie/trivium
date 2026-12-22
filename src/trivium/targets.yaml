@@ -38,8 +38,8 @@ router:
   laya_max_request_chars: 300  # Laya reads ~320 tokens and cuts the end; shorter keeps the repo sentence
 
 # What to do with a prompt before it goes to the router, the decision log or a model.
-# off, warn (say so and go on), redact (replace it with a placeholder and go on), local (only the local
-# model may see it; refused if that cannot answer) or block (refuse).
+# off, warn (say so and go on), redact (replace it with a placeholder and go on), local (confirm
+# (ask you before a cloud model gets it), local (only the local model may see it; refused if that cannot answer) or block (refuse).
 guard:
   secrets: redact    # keys, tokens, passwords and private keys, recognised by their shape
   hidden: redact     # invisible characters that can hide instructions in pasted text; redact removes them
@@ -49,6 +49,7 @@ guard:
   personal: warn     # card numbers, IBANs and national identification numbers; `local` keeps them off cloud models
   contact: warn      # e-mail addresses and phone numbers
   custom: local      # your own patterns, listed below
+  uncertain: off     # plain numbers that are a valid identification number somewhere; `confirm` asks you
 
 # What is sensitive to you. Prompts typed in a listed folder, or below it, stay on the local model
 # (`action: local`, the default) or are refused (`action: block`).
@@ -56,6 +57,7 @@ sensitivity:
   # Identification and phone numbers of all countries are recognised by their shape, or by a word such as
   # "id" or "tel" before them. For the countries here a valid number is enough, e.g. [NL, BE].
   countries: []
+  confirm_timeout: 60  # seconds `ask` waits for your answer; without one nothing is sent
   paths: []          # - {path: ~/work/customers}
   patterns: []       # - {name: customer-number, regex: '\bCUST-\d{6}\b'}
 

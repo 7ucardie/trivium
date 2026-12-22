@@ -234,11 +234,14 @@ def validate(cfg: dict) -> None:
     from .guard import ACTIONS, DEFAULTS, FOLDER_ACTIONS
 
     for category, action in (cfg.get("guard") or {}).items():
-        if category not in DEFAULTS or action not in ACTIONS:
+        if category not in DEFAULTS or (action is not False and action not in ACTIONS):  # YAML reads off as false
             raise ValueError(f"guard.{category}: needs one of {sorted(DEFAULTS)} and one of {ACTIONS}")
     sensitivity = cfg.get("sensitivity") or {}
-    if not isinstance(sensitivity, dict) or set(sensitivity) - {"countries", "paths", "patterns"}:
-        raise ValueError("sensitivity: needs `countries`, `paths` or `patterns`")
+    if not isinstance(sensitivity, dict) or set(sensitivity) - {"countries", "paths", "patterns", "confirm_timeout"}:
+        raise ValueError("sensitivity: needs `countries`, `paths`, `patterns` or `confirm_timeout`")
+    timeout = sensitivity.get("confirm_timeout", 60)
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+        raise ValueError(f"sensitivity.confirm_timeout: {timeout!r} needs a number of seconds above 0")
     from .countries import known
 
     home = sensitivity.get("countries") or []
