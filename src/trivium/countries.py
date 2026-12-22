@@ -397,8 +397,8 @@ def national_ids(text: str, home: tuple[str, ...] = ()) -> list[tuple[str, int, 
 
 # Groups of digits as people write them: 030 1234567, (02) 1234-5678, 06/12345678.
 _GROUPS = re.compile(r"(?<![\w.,+:/-])\(?\d+(?:(?: - |[ .-]|\) ?|/| ?\(|\)-)\d+)*(?![\w-]|[,:/]\d)")
-# Dates; and, as a whole, IP addresses and decimal numbers.
-_DATE = re.compile(r"(?<!\d)(?:\d{4}([-./])\d{1,2}\1\d{1,2}|\d{1,2}([-./])\d{1,2}\2\d{4})(?:\D|$)")
+# Dates and spans of years; and, as a whole, IP addresses and decimal numbers.
+_DATE = re.compile(r"(?<!\d)(?:\d{4}([-./])\d{1,2}\1\d{1,2}|\d{1,2}([-./])\d{1,2}\2\d{4}|(?:19|20)\d\d-(?:19|20)\d\d)(?!\d)")
 _NOT_PHONE = re.compile(r"\(?(?:\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,3}(?:\.\d{1,3}){0,3})?|\d+\.\d+)")
 
 
@@ -413,6 +413,7 @@ def _plan(countries: tuple[str, ...]) -> tuple[re.Pattern, re.Pattern]:
 def phones(text: str, home: tuple[str, ...] = ()) -> list[tuple[int, int]]:
     """(start, end) of phone numbers written without a country code."""
     found = []
+    text = _DATE.sub(lambda m: "x" * len(m.group()), text)  # same length: positions stay right
     for m in _GROUPS.finditer(text):
         if _NOT_PHONE.fullmatch(m.group()) and not _labelled(_PHONE_LABEL, text, m.start()):
             continue
@@ -426,7 +427,7 @@ def phones(text: str, home: tuple[str, ...] = ()) -> list[tuple[int, int]]:
                 for j in range(min(len(groups), i + 7), i, -1):  # the longest number that starts here
                     part = text[start:groups[j - 1][1]]
                     number = re.sub(r"\D", "", part)
-                    if (not 4 <= len(number) <= 14 or _DATE.search(part + " ")
+                    if (not 4 <= len(number) <= 14
                             or len(number) < 7 and not _labelled(_SHORT_LABEL, text, start)):
                         continue
                     # In one run and without a leading 0 it could be any number, also at home.
