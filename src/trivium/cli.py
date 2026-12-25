@@ -191,7 +191,7 @@ def approve(cfg: dict, guarded: list[dict], target: dict, tty=None) -> str:
 
         termios.tcflush(tty, termios.TCIFLUSH)  # what was typed or pasted before the question is no answer
     tty.write(f"trivium: may be sensitive: {guard.describe(guard.pending(guarded, target), verb=False)}\n"
-              f"  destination: {target['model']} ({target['vendor']}, cloud)\n  "
+              f"  destination: {target['model']} ({guard.where(target)})\n  "
               + "   ".join(f"{k}) {text}" for k, (_, text) in keys.items()) + "   Enter) send nothing: ")
     tty.flush()
     answer = read_answer(tty, (cfg.get("sensitivity") or {}).get("confirm_timeout", 60)).strip().lower()
@@ -227,9 +227,9 @@ def run(argv: list[str]) -> int:
         # Before a model is loaded or a System One server is called.
         only = guard.local_target(cfg, guarded)
         if only and (args.no_local or args.via):
-            guard.check_local(guarded, args.via or "a cloud model")
+            guard.check_local(guarded, {"vendor": args.via or "a cloud model"})
         if only and args.to:
-            guard.check_local(guarded, cfg["targets"][policy.resolve_to(cfg, args.to)]["vendor"])
+            guard.check_local(guarded, cfg["targets"][policy.resolve_to(cfg, args.to)])
     except guard.Blocked as error:
         print(f"trivium: blocked: {error}", file=sys.stderr)
         return 2
@@ -250,8 +250,16 @@ def run(argv: list[str]) -> int:
                   file=sys.stderr)
             return 2
     routed = decision.target
-    if only and not args.to:
-        policy.keep_local(decision, only, guard.describe(guard.local_only(guarded), verb=False))
+    try:
+        if only and not args.to:
+            only = launch.keep_local(cfg, decision, only, guard.describe(guard.local_only(guarded), verb=False))
+        elif only:
+            only, down = launch.reachable(cfg, decision.target, stay=True)
+            if down:
+                decision.target, decision.reason = only, f"{decision.reason}; {down}"
+    except guard.LocalOnly as error:
+        print(f"trivium: blocked: {error}", file=sys.stderr)
+        return 2
     ask_now = not only and (args.ask or (decision.unsure and cfg["router"].get("ask_when_unsure", False)))
     if ask_now and decision.answers and not args.dry:
         print(describe(cfg, decision, elapsed, True), file=sys.stderr)
@@ -260,6 +268,12 @@ def run(argv: list[str]) -> int:
             decision.target, decision.reason = picked, "picked with --ask"
     if args.via:
         decision.target = policy.via(cfg, decision.target, args.via)
+    if args.no_local and guard.is_local(cfg["targets"][decision.target]):
+        decision.target = policy.via(cfg, decision.target, "claude")
+    if not only:
+        decision.target, down = launch.reachable(cfg, decision.target)
+        if down:
+            decision.reason += f"; {down}"
     # Laya and the llama.cpp runtime only decide, so there is nothing local to answer with.
     no_local = args.no_local or not config.answers_locally(cfg)
     if no_local and cfg["targets"][decision.target]["vendor"] == "local":
@@ -270,8 +284,11 @@ def run(argv: list[str]) -> int:
     if waiting and not args.dry:
         choice = approve(cfg, guarded, cfg["targets"][decision.target])
         if choice == "local":
-            only = guard.local_name(cfg)
-            policy.keep_local(decision, only, "you chose so")
+            try:
+                only = launch.keep_local(cfg, decision, guard.local_name(cfg), "you chose so")
+            except guard.LocalOnly as error:
+                print(f"trivium: blocked: {error}", file=sys.stderr)
+                return 2
         elif choice != "cancel":
             prompt, guarded = guard.settle(cfg, prompt, guarded, choice, cfg["targets"][decision.target])
 
@@ -305,13 +322,13 @@ def run(argv: list[str]) -> int:
         return 2
 
     target = cfg["targets"][decision.target]
-    if target["vendor"] == "local" or args.one_shot:
+    if target["vendor"] == "local" or args.one_shot or launch.direct(target, decision.answers):
         # One-shot answers stream through the CLIs' JSON events, so a model that thinks for a while
         # shows what it is doing instead of printing nothing until it is done.
         from . import repl, session
 
         router = session.Router(cfg=cfg, engine=engine)
-        got = repl.print_events(router.one_shot(decision.target, prompt, cwd, guarded))
+        got = repl.print_events(router.one_shot(decision.target, prompt, cwd, guarded, decision.answers))
         return 0 if got else 1
     cmd = launch.argv(target, prompt, one_shot=False, guarded=guarded)
     try:

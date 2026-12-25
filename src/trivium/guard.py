@@ -299,11 +299,30 @@ def local_only(report: list[dict]) -> list[dict]:
     return [r for r in report if r["action"] == "local"]
 
 
+def is_local(target: dict) -> bool:
+    """Whether a prompt that must stay local may go to this target: the local model, or a model on a server
+    you marked `private`, such as your own Mac."""
+    return target["vendor"] == "local" or target.get("private") is True
+
+
+def where(target: dict) -> str:
+    """Where a prompt for this target ends up, in words for a person."""
+    if target["vendor"] == "local":
+        return "this machine"
+    if url := target.get("base_url"):
+        return ("your own server " if is_local(target) else "server ") + url
+    return f"{target['vendor']}, cloud"
+
+
+def _who(target: dict) -> list:
+    return [target["vendor"], target["model"], target.get("base_url")]
+
+
 def pending(report: list[dict], target: dict) -> list[dict]:
     """The findings a person must agree to before this target may see the prompt."""
-    if target["vendor"] == "local":
+    if is_local(target):
         return []
-    return [r for r in report if r["action"] == "confirm" and r.get("approved") != [target["vendor"], target["model"]]]
+    return [r for r in report if r["action"] == "confirm" and r.get("approved") != _who(target)]
 
 
 def choices(report: list[dict], target: dict) -> list[str]:
@@ -321,7 +340,7 @@ def settle(cfg: dict, prompt: str, report: list[dict], choice: str, target: dict
     if choice == "redact":
         return _without(cfg, prompt, ("confirm",)), [
             {**r, "action": "redact"} if r["action"] == "confirm" else r for r in report]
-    return prompt, [{**r, "approved": [target["vendor"], target["model"]]} if r["action"] == "confirm" else r for r in report]
+    return prompt, [{**r, "approved": _who(target)} if r["action"] == "confirm" else r for r in report]
 
 
 def withdraw(report: list[dict]) -> list[dict]:
@@ -331,29 +350,35 @@ def withdraw(report: list[dict]) -> list[dict]:
 
 def check(report: list[dict], target: dict) -> None:
     """Raise when a prompt with these findings must not go to this target, or not yet."""
-    check_local(report, target["vendor"])
+    check_local(report, target)
     if waiting := pending(report, target):
         raise NeedsApproval(f"the prompt {_why(waiting)}, and your config wants you to agree before "
-                            f"it goes to {target['model']} ({target['vendor']}, cloud); nothing was sent")
+                            f"it goes to {target['model']} ({where(target)}); nothing was sent")
 
 
-def check_local(report: list[dict], vendor: str) -> None:
-    """Raise LocalOnly when a prompt with these findings must not go to this vendor."""
-    if vendor != "local" and (kept := local_only(report)):
+def check_local(report: list[dict], target: dict) -> None:
+    """Raise LocalOnly when a prompt with these findings must not go to this target."""
+    if not is_local(target) and (kept := local_only(report)):
         raise LocalOnly(f"the prompt {_why(kept)}, and your config keeps that "
-                        f"on the local model; it was not sent to {vendor}")
+                        f"on the local model; it was not sent to {target['vendor']}")
 
 
 def local_name(cfg: dict) -> str | None:
-    return next((n for n, t in cfg["targets"].items() if t["vendor"] == "local"), None)
+    """The target that answers what must stay local: the local model, else the first private server."""
+    names = [n for n, t in cfg["targets"].items() if t["vendor"] == "local"] if config.answers_locally(cfg) else []
+    # A System One server reads the prompt to route it, so with one nothing can be kept local.
+    if cfg["router"].get("backend") != "systemone":
+        names += [n for n, t in cfg["targets"].items() if t.get("private")]
+    return names[0] if names else None
 
 
 def can_stay_local(cfg: dict) -> bool:
-    return bool(local_name(cfg)) and config.answers_locally(cfg)
+    return local_name(cfg) is not None
 
 
 def local_target(cfg: dict, report: list[dict]) -> str | None:
-    """The target a prompt with these findings must go to, or None when the router may choose.
+    """The target a prompt with these findings goes to, or None when the router may choose. When the router
+    picks a private server itself, that one is fine too.
 
     Raises LocalOnly when nothing local can answer: going to a cloud model instead is what `local` forbids."""
     kept = local_only(report)
