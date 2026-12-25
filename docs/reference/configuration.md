@@ -133,6 +133,16 @@ sensitivity:
 The terminal app's history keeps the same text as the decision log. Older history is cleaned the next
 time the app starts.
 
+The decision log is not cleaned by itself. `ask clean` counts the old records that hold something the guard
+would not log today, and `ask clean --write` changes them:
+
+- It uses your settings of this moment. A kind set to `warn` stays in the log, as it does for new prompts;
+  set it to `redact` or `local` first if you want it out.
+- Decisions, scores and ratings stay. A prompt from a sensitive folder, or one that would be refused today,
+  loses its whole text. A line that cannot be read is removed.
+- There is no backup, because that would keep the secrets. Copies made earlier (Time Machine, `ask export`)
+  are not touched.
+
 What it does not do:
 
 - **It recognises shapes, not meaning.** A secret without a known shape (a password in a sentence, a

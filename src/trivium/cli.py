@@ -16,6 +16,7 @@
   ask calibrate evals/prompts.jsonl  fit per-question temperatures from labelled prompts
   ask correct evals/prompts.jsonl    fit a correction model on the router's scores
   ask export --out mine.jsonl        turn the decision log into labelled prompts to review
+  ask clean [--write]                redact old prompts in the decision log as the guard would today
   ask targets                        list targets and the config in use
   ask token                          the API token for connecting another dashboard
 """
@@ -524,6 +525,31 @@ def cmd_export(argv: list[str]) -> int:
     return 0
 
 
+def cmd_clean(argv: list[str]) -> int:
+    from . import clean
+
+    parser = argparse.ArgumentParser(
+        prog="ask clean", description="Clean the decision log with the guard and sensitivity settings you have now.")
+    parser.add_argument("--write", action="store_true", help="change the log; without it, only count")
+    args = parser.parse_args(argv)
+    cfg = config.load()
+    if not log.LOG.exists():
+        print(f"trivium: no decision log at {log.LOG}", file=sys.stderr)
+        return 1
+    try:
+        n = clean.clean(cfg, log.LOG, args.write)
+    except (OSError, RuntimeError) as error:
+        print(f"trivium: the log was not cleaned: {error}", file=sys.stderr)
+        return 1
+    print(f"{log.LOG}: {n['records']} records\n"
+          f"  {n['redacted']} with a placeholder instead of the finding\n"
+          f"  {n['emptied']} without the text (a sensitive folder, or refused today)\n"
+          f"  {n['unreadable']} unreadable lines removed")
+    if not args.write:
+        print("Nothing changed yet. `ask clean --write` does it; the old text cannot be brought back.")
+    return 0
+
+
 def cmd_token(argv: list[str]) -> int:
     """Print the API token, for connecting another dashboard or script to `ask serve`."""
     from . import security
@@ -552,6 +578,7 @@ COMMANDS = {
     "calibrate": cmd_calibrate,
     "correct": cmd_correct,
     "export": cmd_export,
+    "clean": cmd_clean,
     "targets": cmd_targets,
     "token": cmd_token,
 }
