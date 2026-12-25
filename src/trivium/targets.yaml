@@ -119,6 +119,10 @@ targets:
   codex-sol:      {vendor: codex,  tier: mid,      model: gpt-6-sol,   effort: high}
   codex-astra:    {vendor: codex,  tier: frontier, model: gpt-6-astra, effort: high}
   codex-astra-max: {vendor: codex, tier: max,      model: gpt-6-astra, effort: xhigh}
+  # A model on another machine through Splash (github.com/incoai/splash), see docs/reference/configuration.md.
+  # Set SPLASH_API_KEY, uncomment, and point a rule at it. private: true means the machine is yours, so prompts
+  # that must stay local may go there too; without it the server counts as a cloud model.
+  # splash: {vendor: claude, tier: local, model: "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M", base_url: "http://mymac.local:8000", context: 131072, fallback: claude-haiku, private: true}
   # Older Codex models, reachable with `ask --to <name>`:
   codex-5.6-sol:   {vendor: codex, tier: mid,  model: gpt-5.6-sol}
   codex-5.6-terra: {vendor: codex, tier: mid,  model: gpt-5.6-terra}

@@ -69,11 +69,11 @@ def decide(cfg: dict, answers: dict) -> Decision:
     return Decision(cfg["default"], "no rule matched", answers)
 
 
-def keep_local(decision: Decision, target: str, found: str) -> None:
+def keep_local(decision: Decision, target: str, found: str, reads_files: bool = False) -> None:
     """Replace the router's choice by the local target, in place, because the guard found something."""
     decision.target = target
     decision.reason = f"kept local: {found}"
-    if decision.answers.get("tools", {}).get("choice") == "workspace":
+    if not reads_files and decision.answers.get("tools", {}).get("choice") == "workspace":
         decision.reason += "; the local model cannot read your files"
 
 
@@ -99,14 +99,15 @@ def alternatives(cfg: dict, answers: dict, top: int = 2) -> list[tuple[str, floa
 
 
 def via(cfg: dict, target: str, vendor: str) -> str:
-    """Swap target for the closest-tier target at `vendor` (local never counts as a match)."""
+    """Swap target for the closest-tier target at `vendor` (local never counts as a match, and
+    neither does a server with a base_url: `--via claude` means Anthropic)."""
     targets = cfg["targets"]
-    if targets[target]["vendor"] == vendor:
+    if targets[target]["vendor"] == vendor and "base_url" not in targets[target]:
         return target
     tier = targets[target]["tier"]
     tier = "fast" if tier == "local" else tier
     rank = TIERS.index(tier)
-    candidates = [(n, t) for n, t in targets.items() if t["vendor"] == vendor]
+    candidates = [(n, t) for n, t in targets.items() if t["vendor"] == vendor and "base_url" not in t]
     if not candidates:
         raise ValueError(f"no targets for vendor {vendor!r}")
     # Prefer the exact tier, then the nearest tier above (never quietly downgrade), then below.

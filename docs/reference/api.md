@@ -8,7 +8,7 @@ directly:
 | GET | `/api/status` | | model, backend, runtime, uptime, counters, routing latencies |
 | GET | `/api/decisions?limit=25` | | recent decisions with picks and ratings |
 | GET | `/api/projects` | | folders for a project picker |
-| GET | `/api/targets` | | every target with vendor, model and tier |
+| GET | `/api/targets` | | every target with vendor, model and tier, `where` it runs, and `stays_local`: whether the guard counts it as local |
 | POST | `/api/targets` | `{target: {model?, effort?}}` | sets the model and effort of existing targets and returns every target; see [Target overrides](configuration.md#target-overrides) |
 | POST | `/api/decide` | `{prompt, cwd}` | the decision: `id`, `target`, `answers`, `alternatives`, and `guard` (what the [guard](configuration.md#guard) found; `prompt` is the prompt after redaction). `kept_local` is true when the guard allows only the local model; picking or running another target then gives 400. `needs_approval` is null, or says what was `found` and which `choices` there are. 400 when the guard blocks |
 | POST | `/api/pick` | `{id, target}` | records choosing another target |

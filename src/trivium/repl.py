@@ -164,6 +164,8 @@ class App:
         )
         self.out(f"    {choices}")
         action = "answer locally" if t["vendor"] == "local" else f"open {'Claude Code' if t['vendor'] == 'claude' else 'Codex'}"
+        if self.router.direct(current, d["answers"]):
+            action = "answer"
         self.out(dim(f"    enter {action} · 1-{len(d['alternatives'])} pick · p one-shot · e edit · x drop"))
 
     # --- flow ---------------------------------------------------------------------------------------
@@ -245,7 +247,7 @@ class App:
         if not waiting:
             return target
         self.out(warn(f"  may be sensitive: {session.guard.describe(waiting, verb=False)}"))
-        self.out(f"  destination: {info['model']} ({info['vendor']}, cloud)")
+        self.out(f"  destination: {info['model']} ({session.guard.where(info)})")
         keys = {"l": ("local", "keep local"), "r": ("redact", "redact and send"), "o": ("once", "send once")}
         keys = {k: v for k, v in keys.items() if v[0] in d["needs_approval"]["choices"]}
         self.out(dim("    " + " · ".join(f"{k} {text}" for k, (_, text) in keys.items()) + " · any other key sends nothing"))
@@ -257,8 +259,8 @@ class App:
 
     def execute(self, d: dict, target: str, one_shot: bool) -> None:
         cmd = self.router.command(target, d["prompt"], one_shot=False, guarded=d["guard"])
-        if cmd is None or one_shot:
-            print_events(self.router.one_shot(target, d["prompt"], self.cwd, d["guard"]))
+        if cmd is None or one_shot or self.router.direct(target, d["answers"]):
+            print_events(self.router.one_shot(target, d["prompt"], self.cwd, d["guard"], d["answers"]))
             return
         self.out(dim(f"  $ {' '.join(cmd[:3])} …  (exit it to come back to trivium)"))
         code = self.run(cmd, self.cwd)
