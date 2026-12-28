@@ -1,6 +1,6 @@
 """Make a prompt safe before it goes anywhere: the router, the decision log or a model.
 
-Seven kinds of findings, each with its own action in the config's `guard` block:
+Eight kinds of findings, each with its own action in the config's `guard` block:
   secrets    keys, tokens, passwords and private keys, recognised by their shape
   hidden     invisible characters that can hide instructions in pasted text
   injection  text that poses as something other than the user's own words: chat control tokens, role
@@ -9,6 +9,7 @@ Seven kinds of findings, each with its own action in the config's `guard` block:
   contact    e-mail addresses and phone numbers
   custom     your own patterns, from `sensitivity.patterns` in the config
   uncertain  plain numbers that may be an identification number; off unless you turn it on
+  judged     what the router's own model finds private; off unless you turn it on. Added after routing, by judge.py
 
 A folder in `sensitivity.paths` counts as a finding for every prompt typed in it.
 
@@ -16,7 +17,7 @@ The action `local` lets a prompt go to the local model only, and `confirm` lets 
 a person agreed. `check` enforces both where a command for a cloud model is built, so no route around the
 router (--to, --via, a pick, the API) can skip it.
 
-No model and no I/O, apart from comparing folders. The patterns are heuristics: they miss secrets without a known
+No model here, and no I/O apart from comparing folders. The patterns are heuristics: they miss secrets without a known
 shape, and a finding is never printed or logged, only its kind.
 """
 
@@ -30,7 +31,8 @@ from . import config, countries
 
 ACTIONS = ["off", "warn", "redact", "confirm", "local", "block"]  # from mild to strict
 DEFAULTS = {"secrets": "redact", "hidden": "redact", "injection": "warn", "personal": "warn",
-            "contact": "warn", "custom": "local", "uncertain": "off"}
+            "contact": "warn", "custom": "local", "uncertain": "off", "judged": "off"}
+JUDGED_ACTIONS = ["off", "warn", "confirm", "local"]  # there is no place in the text to redact, and too many misses to refuse on
 FOLDER_ACTIONS = ["local", "block"]
 
 # (kind, pattern). With a group, only the group is the secret; without, the whole match.
@@ -277,8 +279,9 @@ def _redact(prompt: str, findings: list[tuple[str, str, int, int]]) -> str:
 
 def for_log(cfg: dict, prompt: str, report: list[dict]) -> str:
     """The prompt as the decision log may keep it: a model may read a `local` or `confirm` finding, but the
-    log must not collect them. Of a prompt from a sensitive folder nothing is kept."""
-    if any(r["category"] == "folder" for r in report):
+    log must not collect them. Of a prompt from a sensitive folder, or one the model finds private, nothing
+    is kept: nobody knows which words to leave out."""
+    if any(r["category"] == "folder" or r["category"] == "judged" and r["action"] in ("confirm", "local") for r in report):
         return ""
     return _without(cfg, prompt, ("local", "confirm"))
 
@@ -327,9 +330,9 @@ def pending(report: list[dict], target: dict) -> list[dict]:
 
 def choices(report: list[dict], target: dict) -> list[str]:
     """What a person may choose for the pending findings, next to keeping the prompt local or dropping it."""
-    # A secret is never sent as it is: no model needs the value.
-    secret = any(r["category"] == "secrets" for r in pending(report, target))
-    return ["redact"] if secret else ["redact", "once"]
+    waiting = {r["category"] for r in pending(report, target)}
+    # What the model finds private has no place to redact. A secret is never sent as it is: no model needs the value.
+    return ([] if "judged" in waiting else ["redact"]) + ([] if "secrets" in waiting else ["once"])
 
 
 def settle(cfg: dict, prompt: str, report: list[dict], choice: str, target: dict) -> tuple[str, list[dict]]:
@@ -391,13 +394,16 @@ def local_target(cfg: dict, report: list[dict]) -> str | None:
 
 
 def _why(report: list[dict]) -> str:
-    held = [r for r in report if r["category"] != "folder"]
+    held = [r for r in report if r["category"] not in ("folder", "judged")]
     parts = ["holds " + describe(held, verb=False)] if held else []
-    return " and ".join(parts + (["comes from a sensitive folder"] if len(held) < len(report) else []))
+    parts += ["comes from a sensitive folder"] if any(r["category"] == "folder" for r in report) else []
+    parts += [{"private-content": "looks private to the local model"}.get(r["kind"], "could not be judged by the local model (too long, or no working router)")
+              for r in report if r["category"] == "judged"]
+    return " and ".join(parts)
 
 
 def describe(report: list[dict], verb: bool = True) -> str:
     """"redacted 1 github-token, warning: 1 card-number": never the finding itself."""
     words = {"redact": "redacted", "warn": "found", "block": "found", "local": "kept local for",
              "confirm": "asks before sending"}
-    return ", ".join((f"{words[r['action']]} " if verb else "") + f"{r['count']} {r['kind']}" for r in report)
+    return ", ".join((f"{words[r['action']]} " if verb else "") + (r["kind"] if r["category"] == "judged" else f"{r['count']} {r['kind']}") for r in report)

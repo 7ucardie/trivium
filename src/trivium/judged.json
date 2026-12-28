@@ -1,0 +1,19 @@
+[
+ {
+  "fitted_for": {
+   "backend": "semif",
+   "runtime": "llamacpp",
+   "model": "Qwen/Qwen3.5-4B",
+   "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+   "gguf": null,
+   "gguf_repo": {
+    "repo": "bartowski/Qwen_Qwen3.5-4B-GGUF",
+    "file": "Qwen_Qwen3.5-4B-Q4_K_M.gguf",
+    "revision": "4168f45a16a1290d65a4ec0fa312ae917a4c15d6"
+   },
+   "wording": "ac352e34aba68b25"
+  },
+  "threshold": 0.2,
+  "measured": "evals/results/2026-12-28-sensitivity.md"
+ }
+]

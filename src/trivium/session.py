@@ -15,7 +15,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import cli, config, guard, launch, log, policy, state, status, stream
+from . import cli, config, guard, judge, launch, log, policy, state, status, stream
 
 LAUNCH_DIR = log.LOG.parent / "launch"
 
@@ -57,6 +57,11 @@ class Router:
         repo = state.repo_name(cwd)
         decision, elapsed = cli.route(self.cfg, self.engine, guard.for_router(self.cfg, prompt), repo, self.name)
         routed = decision.target
+        if judge.enabled(self.cfg):
+            engine = self.engine if decision.answers else None  # the router failed: nothing to judge with
+            if found := judge.look(self.cfg, engine, prompt, repo, decision.private):
+                guarded = [*guarded, found]
+                only = guard.local_target(self.cfg, guarded)
         if only:
             if not decision.answers:
                 raise guard.LocalOnly("the router failed and the prompt must stay local; nothing was sent")

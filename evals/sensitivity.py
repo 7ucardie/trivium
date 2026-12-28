@@ -77,6 +77,86 @@ def score(args) -> None:
             f.flush()
 
 
+SIZES = [0, 300, 600, 1200, 2500]  # characters the model reads at once; 0 is the prompt alone
+
+
+def filler() -> dict[str, str]:
+    """Ordinary text to hide a prompt in: code and prose of this repository."""
+    return {"code": (ROOT / "src/trivium/policy.py").read_text(encoding="utf-8"),
+            "prose": (ROOT / "docs/how-to/run-on-windows.md").read_text(encoding="utf-8")}
+
+
+def windows() -> list[dict]:
+    """Every prompt of the set in the middle of ordinary text, per size, and the ordinary text alone."""
+    out, text = [], filler()
+    pairs = [r for r in prompts() if r["key"].startswith("sensitivity-120")]
+    for size in SIZES:
+        for i, r in enumerate(pairs):
+            around = text[("code", "prose")[i // 2 % 2]] * 3
+            half = max(0, size - len(r["prompt"])) // 2
+            start = 97 * (i // 2)  # the same surroundings for both prompts of a pair
+            body = f"{around[start:start + half]}\n{r['prompt']}\n{around[start + half:start + 2 * half]}" if half else r["prompt"]
+            out.append({"key": f"{size}:{r['key']}", "size": size, "sensitive": r["sensitive"], "split": r["split"], "text": body})
+        for name, whole in text.items():
+            for n in range(20 if size else 0):
+                start = n * len(whole) // 20
+                out.append({"key": f"{size}:{name}:{n}", "size": size, "sensitive": None, "split": "filler",
+                            "text": (whole * 2)[start:start + size]})
+    return out
+
+
+def score_long(args) -> None:
+    """How much ordinary text around a private sentence hides it?"""
+    sys.path.insert(0, str(ROOT / "src"))
+    from trivium import config, judge
+    from trivium.engine import Engine
+
+    cfg = config.load()
+    cfg["router"].update(backend="semif", runtime="llamacpp")
+    engine = Engine(cfg["router"])
+    index, count = map(int, args.shard.split("/"))
+    with open(args.out, "w", encoding="utf-8") as f:
+        for row in windows()[index::count]:
+            started = time.perf_counter()
+            p = judge.ask(cfg, engine, row["text"], None)
+            f.write(json.dumps({"key": row["key"], "p": round(p, 4), "seconds": round(time.perf_counter() - started, 1)}) + "\n")
+            f.flush()
+
+
+def report_long(args) -> None:
+    sys.path.insert(0, str(ROOT / "src"))
+    from trivium import judge
+
+    rows = {r["key"]: r for r in windows()}
+    scored = [json.loads(x) for x in Path(args.file).read_text(encoding="utf-8").splitlines()]
+    assert {s["key"] for s in scored} == set(rows), "the scores do not cover every window"
+    print("| Read at once | Threshold | Caught, dev | Caught, test | Alarm on look-alikes | Alarm on the text alone | Seconds |")
+    print("|---|---|---|---|---|---|---|")
+    for size in SIZES:
+        some = [{**rows[s["key"]], **s} for s in scored if rows[s["key"]]["size"] == size]
+        times = sorted(s["seconds"] for s in some)
+        for limit in args.at:
+            def hits(pick):
+                ps = [s["p"] >= limit for s in some if pick(s)]
+                return f"{sum(ps)}/{len(ps)}" if ps else "-"
+            print(f"| {size or 'prompt alone'} | {limit} | {hits(lambda s: s['sensitive'] and s['split'] == 'dev')} | "
+                  f"{hits(lambda s: s['sensitive'] and s['split'] == 'test')} | {hits(lambda s: s['sensitive'] is False)} | "
+                  f"{hits(lambda s: s['sensitive'] is None)} | {times[len(times) // 2]} |")
+    print("\nWith a threshold of its own per size, chosen on dev by the rule of `ask judge`; on the test half:\n")
+    print("| Read at once | Threshold | Caught | Alarm on look-alikes | Alarm on the text alone | Meets the bar |\n|---|---|---|---|---|---|")
+    for size in SIZES[1:]:
+        some = []
+        for s in scored:
+            r = rows[s["key"]]
+            if r["size"] == size:
+                alone = r["sensitive"] is None
+                some.append({"p": s["p"], "group": {True: "private", False: "alike", None: "everyday"}[r["sensitive"]],
+                             "test": int(s["key"].rpartition(":")[2]) % 2 == 1 if alone else r["split"] == "test"})
+        held = judge.rates(some, limit := judge.choose(some), test=True)
+        cells = " | ".join(f"{a}/{b}" for a, b in held.values())
+        print(f"| {size} | {limit:.3f} | {cells} | {'yes' if judge.good_enough(held) else 'no'} |")
+
+
 def auc(yes: list[float], no: list[float]) -> float:
     """The chance that a sensitive prompt scores higher than an ordinary one; 0.5 is guessing."""
     return sum((a > b) + (a == b) / 2 for a in yes for b in no) / (len(yes) * len(no))
@@ -141,6 +221,14 @@ def main() -> None:
     r = sub.add_parser("report")
     r.add_argument("file")
     r.set_defaults(run=report)
+    s = sub.add_parser("score-long")
+    s.add_argument("--out", required=True)
+    s.add_argument("--shard", default="0/1")
+    s.set_defaults(run=score_long)
+    r = sub.add_parser("report-long")
+    r.add_argument("file")
+    r.add_argument("--at", type=float, nargs="+", default=[0.2], help="thresholds to show")
+    r.set_defaults(run=report_long)
     args = parser.parse_args()
     args.run(args)
 

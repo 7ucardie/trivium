@@ -16,6 +16,7 @@
   ask calibrate evals/prompts.jsonl  fit per-question temperatures from labelled prompts
   ask correct evals/prompts.jsonl    fit a correction model on the router's scores
   ask export --out mine.jsonl        turn the decision log into labelled prompts to review
+  ask judge evals/sensitivity-120.jsonl   can the router's model tell that a prompt is private?
   ask clean [--write]                redact old prompts in the decision log as the guard would today
   ask targets                        list targets and the config in use
   ask token                          the API token for connecting another dashboard
@@ -29,7 +30,7 @@ import os
 import sys
 import time
 
-from . import config, guard, launch, log, policy, server, state
+from . import config, guard, judge, launch, log, policy, server, state
 from .server import Remote
 
 BACKENDS = config.BACKENDS
@@ -116,23 +117,25 @@ def own_backend(cfg: dict, name: str | None = None):
         return NoRouter(error)  # a machine that leans on another one need not have a model
 
 
-def raw_route(cfg: dict, engine, prompt: str, repo: str | None, cache_as: str | None = None) -> tuple[dict, float]:
+def raw_route(cfg: dict, engine, prompt: str, repo: str | None, cache_as: str | None = None,
+              questions: dict | None = None) -> tuple[dict, float]:
     """The router's scores. With cache_as (a backend name), scores are kept on disk and reused for the
     same evidence, questions and router settings; rules, calibration and weights still apply afterwards."""
     evidence = state.build(prompt, repo, cfg["router"]["max_prompt_chars"])
+    questions = questions or cfg["questions"]
     started = time.perf_counter()
     cached = None
     if cache_as:
         import hashlib
 
-        key = json.dumps([evidence, cfg["questions"], cfg["router"], cache_as], sort_keys=True)
+        key = json.dumps([evidence, questions, cfg["router"], cache_as], sort_keys=True)
         # shortcut: one small file per distinct prompt and never removed, add eviction if the folder grows large
         cached = log.LOG.parent / "route-cache" / (hashlib.sha256(key.encode()).hexdigest() + ".json")
         try:
             return json.loads(cached.read_text()), time.perf_counter() - started
         except (OSError, ValueError):
             pass  # not cached yet, or a file cut short: ask the router
-    probs, _ = engine.route(evidence, cfg["questions"])
+    probs, _ = engine.route(evidence, questions)
     if cached:
         cached.parent.mkdir(parents=True, exist_ok=True)
         cached.write_text(json.dumps(probs))
@@ -142,13 +145,16 @@ def raw_route(cfg: dict, engine, prompt: str, repo: str | None, cache_as: str | 
 def route(cfg: dict, engine, prompt: str, repo: str | None, name: str) -> tuple[policy.Decision, float]:
     started = time.perf_counter()
     try:
-        probs, elapsed = raw_route(cfg, engine, prompt, repo, name if cfg["router"].get("cache") else None)
+        probs, elapsed = raw_route(cfg, engine, prompt, repo, name if cfg["router"].get("cache") else None,
+                                   judge.questions(cfg))
     except (RuntimeError, OSError) as error:
         # A router that is down must not block the prompt: send it to the fallback and say why.
         print(f"trivium: the router failed ({error}); using the fallback {cfg['fallback']}", file=sys.stderr)
         return policy.Decision(cfg["fallback"], f"router failed: {error}"), time.perf_counter() - started
+    private = probs.pop(judge.KEY, None)  # no part of the routing, nor of what is logged about it
     decision = policy.decide(cfg, answers_for(cfg, name, probs))
     decision.scores = probs
+    decision.private = private["private"] if private else None
     return decision, elapsed
 
 
@@ -249,6 +255,16 @@ def approve(cfg: dict, guarded: list[dict], target: dict, tty=None) -> str:
     return keys[answer][0] if answer in keys else "cancel"
 
 
+def keep_where(cfg: dict, args, guarded: list[dict]) -> str | None:
+    """guard.local_target, and a refusal when the flags ask for something else than what it says."""
+    only = guard.local_target(cfg, guarded)
+    if only and (args.no_local or args.via):
+        guard.check_local(guarded, {"vendor": args.via or "a cloud model"})
+    if only and args.to:
+        guard.check_local(guarded, cfg["targets"][policy.resolve_to(cfg, args.to)])
+    return only
+
+
 def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="ask", description="Route a prompt to the right model.")
     parser.add_argument("prompt", nargs="*")
@@ -275,11 +291,7 @@ def run(argv: list[str]) -> int:
     try:
         prompt, guarded = guard.apply(cfg, prompt, os.getcwd())
         # Before a model is loaded or a System One server is called.
-        only = guard.local_target(cfg, guarded)
-        if only and (args.no_local or args.via):
-            guard.check_local(guarded, {"vendor": args.via or "a cloud model"})
-        if only and args.to:
-            guard.check_local(guarded, cfg["targets"][policy.resolve_to(cfg, args.to)])
+        only = keep_where(cfg, args, guarded)
     except guard.Blocked as error:
         print(f"trivium: blocked: {error}", file=sys.stderr)
         return 2
@@ -295,6 +307,23 @@ def run(argv: list[str]) -> int:
     else:
         engine = remote or (own_backend(cfg) if cfg["router"].get("url") else backend(cfg))
         decision, elapsed = route(cfg, engine, guard.for_router(cfg, prompt), repo, name)
+    if judge.enabled(cfg):
+        # Also with --to and --via: a way around the router is no way around the guard.
+        if args.to and engine is None:
+            try:
+                engine = backend(cfg)
+            except (ImportError, OSError, RuntimeError) as error:
+                print(f"trivium: no router to judge the prompt with ({error})", file=sys.stderr)
+        failed = not args.to and not decision.answers
+        if found := judge.look(cfg, None if failed else engine, prompt, repo, decision.private):
+            guarded = [*guarded, found]
+            print(f"trivium: guard {guard.describe([found])}", file=sys.stderr)
+            try:
+                only = keep_where(cfg, args, guarded)
+            except guard.Blocked as error:
+                print(f"trivium: blocked: {error}", file=sys.stderr)
+                return 2
+    if not args.to:
         if only and not decision.answers:
             print("trivium: blocked: the router failed and the prompt must stay local; nothing was sent",
                   file=sys.stderr)
@@ -684,6 +713,45 @@ def cmd_clean(argv: list[str]) -> int:
     return 0
 
 
+def cmd_judge(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="ask judge", description="Measure whether the router's model can tell that a prompt is private, and "
+                                      "find the threshold for this router. The prompts stay on this machine.")
+    parser.add_argument("files", nargs="+", help='JSON lines with "prompt" and "sensitive": true or false')
+    parser.add_argument("--write", action="store_true", help=f"keep the threshold in {judge.path()}")
+    args = parser.parse_args(argv)
+    try:
+        rows = judge.read(args.files)
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"trivium: {error}") from None
+    cfg = config.load()
+    engine = backend(cfg, "semif")
+    for i, r in enumerate(rows, 1):
+        r["p"] = judge.ask(cfg, engine, r["prompt"], r["repo"])
+        if i % 25 == 0:
+            print(f"trivium: {i} of {len(rows)}", file=sys.stderr)
+    limit = judge.choose(rows)
+    print(f"threshold {limit:.3f}, chosen on the prompts whose split is not \"test\"")
+    names = {"private": f"private, caught (at least {judge.CATCH:.0%})",
+             "alike": f"ordinary but alike, alarm (at most {judge.ALIKE:.0%})",
+             "everyday": f"everyday, alarm (at most {judge.EVERYDAY:.0%})"}
+    held = judge.rates(rows, limit, test=True)
+    print(f"  {'':<44} {'chosen on':>12} {'test':>12}")
+    for group, seen in judge.rates(rows, limit, test=False).items():
+        cells = [f"{a} of {b}" for a, b in (seen, held[group])]
+        print(f"  {names[group]:<44} {cells[0]:>12} {cells[1]:>12}")
+    if held["private"][1] < 30:
+        print(f"\nOnly {held['private'][1]} private prompts to check on: take the outcome as a rough indication.")
+    if not judge.good_enough(held):
+        print("\nNot good enough on the test half, so not saved: this router cannot judge prompts like these.")
+        return 1
+    if args.write:
+        print(f"\nSaved to {judge.write(cfg, limit)}. Turn it on with guard.judged in {config.config_path()}.")
+    else:
+        print("\nGood enough. Not saved; run it again with --write to keep the threshold.")
+    return 0
+
+
 def cmd_token(argv: list[str]) -> int:
     """Print the API token, for connecting another dashboard or script to `ask serve`."""
     from . import security
@@ -720,6 +788,7 @@ COMMANDS = {
     "correct": cmd_correct,
     "export": cmd_export,
     "clean": cmd_clean,
+    "judge": cmd_judge,
     "targets": cmd_targets,
     "token": cmd_token,
 }
