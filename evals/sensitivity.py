@@ -124,6 +124,9 @@ def score_long(args) -> None:
 
 
 def report_long(args) -> None:
+    sys.path.insert(0, str(ROOT / "src"))
+    from trivium import judge
+
     rows = {r["key"]: r for r in windows()}
     scored = [json.loads(x) for x in Path(args.file).read_text(encoding="utf-8").splitlines()]
     assert {s["key"] for s in scored} == set(rows), "the scores do not cover every window"
@@ -139,6 +142,19 @@ def report_long(args) -> None:
             print(f"| {size or 'prompt alone'} | {limit} | {hits(lambda s: s['sensitive'] and s['split'] == 'dev')} | "
                   f"{hits(lambda s: s['sensitive'] and s['split'] == 'test')} | {hits(lambda s: s['sensitive'] is False)} | "
                   f"{hits(lambda s: s['sensitive'] is None)} | {times[len(times) // 2]} |")
+    print("\nWith a threshold of its own per size, chosen on dev by the rule of `ask judge`; on the test half:\n")
+    print("| Read at once | Threshold | Caught | Alarm on look-alikes | Alarm on the text alone | Meets the bar |\n|---|---|---|---|---|---|")
+    for size in SIZES[1:]:
+        some = []
+        for s in scored:
+            r = rows[s["key"]]
+            if r["size"] == size:
+                alone = r["sensitive"] is None
+                some.append({"p": s["p"], "group": {True: "private", False: "alike", None: "everyday"}[r["sensitive"]],
+                             "test": int(s["key"].rpartition(":")[2]) % 2 == 1 if alone else r["split"] == "test"})
+        held = judge.rates(some, limit := judge.choose(some), test=True)
+        cells = " | ".join(f"{a}/{b}" for a, b in held.values())
+        print(f"| {size} | {limit:.3f} | {cells} | {'yes' if judge.good_enough(held) else 'no'} |")
 
 
 def auc(yes: list[float], no: list[float]) -> float:

@@ -3,7 +3,8 @@
 The patterns in guard.py know shapes; "Marieke is to be fired and does not know yet" has none. So the router
 gets one more question. Its answer is a number, and the threshold that turns it into yes or no belongs to one
 router (runtime, model, wording): it is measured, never guessed. Without a measured threshold, or when the
-router fails, a prompt counts as unjudged and gets the same action as a private one.
+router fails, a prompt counts as unjudged and gets the same action as a private one. So does a long prompt in
+which the model finds nothing.
 
 It misses about one private prompt in eight (evals/results/2026-12-28-sensitivity.md).
 """
@@ -28,8 +29,9 @@ QUESTION = {
         "ordinary": "no, it is a general question, a template, made-up test data or ordinary technical work",
     },
 }
-MAX_PARTS = 12  # of a long prompt, next to its beginning and end; more is not read, and so not judged
-OVERLAP = 200  # characters two parts share, so a sentence on the border is whole in one of them
+# A private sentence drowns in ordinary text: alone 54 of 60 are caught, inside 300 characters 35, inside 2500 only 13
+# (evals/results/2026-12-28-sensitivity.md). So of a longer prompt a "no" is worth nothing.
+MAX_CHARS = 300
 # What a threshold must reach on prompts it was not chosen on (decided before the first measurement).
 CATCH, EVERYDAY, ALIKE = 0.80, 0.05, 0.20
 
@@ -83,16 +85,6 @@ def ask(cfg: dict, engine, text: str, repo: str | None) -> float:
     return probs[KEY]["private"]
 
 
-def rest(prompt: str, limit: int) -> list[str]:
-    """The parts of a long prompt that state.clip leaves out."""
-    prompt = prompt.strip()
-    if len(prompt) <= limit:
-        return []
-    tail = limit // 5
-    start, end = max(0, limit - tail - OVERLAP), len(prompt) - tail + OVERLAP
-    return [prompt[i:min(i + limit, end)] for i in range(start, end - OVERLAP, limit - OVERLAP)]
-
-
 _told: set = set()
 
 
@@ -116,13 +108,11 @@ def look(cfg: dict, engine, prompt: str, repo: str | None, first: float | None =
     try:
         if (ask(cfg, engine, prompt, repo) if first is None else first) >= limit:
             return found("private-content")
-        parts = rest(prompt, cfg["router"]["max_prompt_chars"])
-        if any(ask(cfg, engine, part, repo) >= limit for part in parts[:MAX_PARTS]):
-            return found("private-content")
     except (RuntimeError, OSError, ValueError, KeyError) as error:
         print(f"trivium: the prompt could not be judged ({type(error).__name__})", file=sys.stderr)
         return found("unjudged-content")
-    return found("unjudged-content") if len(parts) > MAX_PARTS else None
+    longest = (cfg.get("sensitivity") or {}).get("judge_max_chars", MAX_CHARS)
+    return found("unjudged-content") if len(prompt.strip()) > longest else None
 
 
 def read(paths: list[str]) -> list[dict]:

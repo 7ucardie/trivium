@@ -29,6 +29,9 @@ guard:
 
 Restart `ask serve`, and try one: `ask why "write a reference for Ann, she was fired for drinking"`.
 
+You are also asked about every prompt over 300 characters, because the model cannot be trusted to notice one private
+sentence in a long text. `sensitivity.judge_max_chars` changes that number, at that price.
+
 ## With your own prompts
 
 The bundled prompts are invented and short. Yours say more. Make a file with a line for each prompt:

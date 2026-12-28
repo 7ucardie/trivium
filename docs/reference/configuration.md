@@ -222,14 +222,16 @@ guard:
   `patterns` for what must never go out.
 - **Which routers:** the threshold belongs to one router. `llamacpp` has one. For `mlx` and `torch`, measure it
   once: [Let the model judge prompts](../how-to/judge-prompts.md). `laya` and `systemone` cannot do it.
-- **Not judged counts as private.** When the router fails, when no threshold was measured, or when the prompt is
-  longer than about 29,000 characters, the finding is `unjudged-content` and gets the same action.
+- **Short prompts only.** In a long text the model overlooks a private sentence: alone it caught 54 of 60, inside 300
+  characters of other text 35, inside 2,500 only 13. So a prompt longer than `sensitivity.judge_max_chars` (300) in which it
+  finds nothing counts as not judged. A higher number asks you less often and misses more.
+- **Not judged counts as private.** Also when the router fails or no threshold was measured, the finding is
+  `unjudged-content` and gets the same action. With `confirm` you are therefore asked about every long paste. With
+  `local` every long prompt stays on the local model, which cannot read your files: `confirm` suits most people better.
 - **`--to` and `--via` do not skip it.** With `--to` the router's model is asked this one question, so `ask --to`
   becomes slower, most of all without `ask serve`.
 - There is no place to redact, so `redact` and `block` do not exist for it, and the choice "redact it and send" is
   not offered. With `confirm` and `local` the decision log keeps nothing of the text.
-- A prompt longer than `router.max_prompt_chars` is judged in parts, which takes a question per part. How well
-  that works was not measured.
 - `ask clean` and the history of older sessions do not use it.
 
 ### Countries

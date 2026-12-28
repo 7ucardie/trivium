@@ -177,24 +177,22 @@ def test_no_router_at_all_with_to(ask, capsys):  # noqa: F811
 
 # --- long prompts ---------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("length", [10, 2500, 2501, 2700, 5000, 9999, 25000])
-def test_every_character_is_read(length):
-    text = "".join(chr(0x4E00 + i % 20000) for i in range(length))
-    limit = 2500
-    seen = cli.state.clip(text, limit) + "".join(judge.rest(text, limit))
-    assert set(text) <= set(seen) and all(len(p) <= limit for p in judge.rest(text, limit))
+def test_a_long_prompt_is_unjudged_unless_it_looks_private(run):
+    long = PLAIN + " and the log" * 40
+    code, ran, records, shown, engine = run([long], "")
+    assert code == 2 and ran == [] and "unjudged-content" in shown and len(engine.read) == 1
+    assert records[-1]["prompt"] == ""
+    assert "private-content" in run([SECRET + " and the log" * 40], "")[3]
+    cfg = setup()
+    cfg["sensitivity"] = {**cfg["sensitivity"], "judge_max_chars": 5000}
+    config.validate(cfg)
+    assert run(["--dry", long], cfg=cfg)[2][-1]["guard"] == []
 
 
-def test_private_in_the_middle_of_a_long_text(run):
-    filler = "x = compute(y)  # ordinary code\n" * 200
-    code, ran, _, shown, engine = run([PLAIN + "\n" + filler + "Marieke is to be fired" + filler], "")
-    assert code == 2 and ran == [] and "private-content" in shown and len(engine.read) > 1
-
-
-def test_too_long_to_read_is_unjudged():
-    engine = Judge()
-    found = judge.look(setup(), engine, "word " * 20000, None)
-    assert found["kind"] == "unjudged-content" and len(engine.read) == judge.MAX_PARTS + 1
+@pytest.mark.parametrize("value", [-1, True, "300", 1.5])
+def test_config_refuses_a_bad_length(value):
+    with pytest.raises(ValueError, match="judge_max_chars"):
+        config.validate({**CFG, "sensitivity": {"judge_max_chars": value}})
 
 
 # --- the terminal app and the dashboard -----------------------------------------------------------

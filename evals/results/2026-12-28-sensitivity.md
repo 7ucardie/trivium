@@ -88,10 +88,41 @@ Time per prompt (median of 40): 15.3 s for the three questions, 18.8 s with one 
 - Small: 30 sensitive prompts in the test half. The lower end of the interval is below the bar.
 - One author (Claude) wrote the prompts, the labels and the questions. Real prompts are messier. The next thing
   to measure is your own, on your own machine.
-- Short prompts only. Private data deep in a long paste is not tested, and the router reads at most 2,500 characters.
+- The result above is for short prompts only (up to 123 characters). See [Long texts](#long-texts-added-the-same-day).
 - `llamacpp` with Q4_K_M only. `mlx`, the default on a Mac, gives other scores and needs its own threshold.
 - It misses about one in eight, so it can add a question. It cannot promise that nothing leaves, and it does not
   replace `sensitivity.paths` or `patterns`.
+
+## Long texts (added the same day)
+
+The set above has short prompts. What if the private sentence sits in a paste? `evals/sensitivity.py score-long` puts each
+of the 120 prompts in the middle of ordinary code or prose of this repository, and also scores that text alone.
+
+| Read at once | Threshold | Caught, dev | Caught, test | Alarm on look-alikes | Alarm on the text alone | Seconds |
+|---|---|---|---|---|---|---|
+| prompt alone | 0.2 | 28/30 | 26/30 | 0/60 | - | 6.9 |
+| 300 | 0.2 | 13/30 | 22/30 | 3/60 | 0/40 | 9.8 |
+| 600 | 0.2 | 9/30 | 17/30 | 0/60 | 0/40 | 12.2 |
+| 1200 | 0.2 | 7/30 | 13/30 | 0/60 | 0/40 | 14.1 |
+| 2500 | 0.2 | 3/30 | 10/30 | 0/60 | 0/40 | 23.6 |
+
+With a threshold of its own per size, chosen on dev by the rule of `ask judge`; on the test half:
+
+| Read at once | Threshold | Caught | Alarm on look-alikes | Alarm on the text alone | Meets the bar |
+|---|---|---|---|---|---|
+| 300 | 0.049 | 30/30 | 4/30 | 2/20 | no |
+| 600 | 0.028 | 29/30 | 8/30 | 1/20 | no |
+| 1200 | 0.024 | 28/30 | 7/30 | 1/20 | no |
+| 2500 | 0.014 | 27/30 | 8/30 | 2/20 | no |
+
+- **The model overlooks it.** At the threshold of 0.2 it catches 54 of 60 alone, 35 inside 300 characters and 13 inside the
+  2,500 the router reads.
+- **Reading in small parts does not meet the bar.** With a lower threshold it catches most again, but the false alarms
+  rise, and a long text has many parts that can each give one.
+- So `judged` treats a prompt over 300 characters in which it finds nothing as not judged. The bar was not changed.
+- At 300 characters it is already weaker than alone. That limit is a compromise, and a setting.
+
+Scores: `evals/scores/sensitivity-long-qwen3.5-4b-llamacpp-q4.jsonl`.
 
 ## Advice
 

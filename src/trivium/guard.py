@@ -397,7 +397,7 @@ def _why(report: list[dict]) -> str:
     held = [r for r in report if r["category"] not in ("folder", "judged")]
     parts = ["holds " + describe(held, verb=False)] if held else []
     parts += ["comes from a sensitive folder"] if any(r["category"] == "folder" for r in report) else []
-    parts += [{"private-content": "looks private to the local model"}.get(r["kind"], "could not be judged by the local model")
+    parts += [{"private-content": "looks private to the local model"}.get(r["kind"], "could not be judged by the local model (too long, or no working router)")
               for r in report if r["category"] == "judged"]
     return " and ".join(parts)
 

@@ -1,12 +1,8 @@
 name: measure-sensitivity
 
-# Scores the prompts of evals/sensitivity.py with the real Qwen. Only when they or the questions change.
+# Scores the prompts of evals/sensitivity.py with the real Qwen. Started by hand: it takes 16 runners
+# up to 45 minutes.
 on:
-  pull_request:
-    paths:
-      - evals/sensitivity.py
-      - evals/sensitivity-120.jsonl
-      - .github/workflows/measure-sensitivity.yml
   workflow_dispatch:
 
 permissions:

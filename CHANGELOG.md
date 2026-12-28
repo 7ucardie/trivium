@@ -31,6 +31,7 @@ What changed in Trivium, newest first. Dates are the day the change was pushed t
 - **How-to:** [Change a rule or the router's model](docs/how-to/change-rules-and-router.md).
 - **Guard kind `judged`:** the router's own model says whether a prompt is private, also when nothing in it has a known
   shape. `warn`, `confirm` or `local`; off by default. It caught 26 of 30 private test prompts without a false alarm.
+  Short prompts only: one over 300 characters counts as not judged and gets the same action.
   `ask judge` measures it on your own machine and prompts, which `mlx` and `torch` need before they can use it.
 
 ### Fixed

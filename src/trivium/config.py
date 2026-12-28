@@ -272,11 +272,14 @@ def validate(cfg: dict) -> None:
     if judged != "off" and cfg["router"].get("backend", "semif") != "semif":
         raise ValueError("guard.judged needs the semif router: the others cannot answer an extra question here")
     sensitivity = cfg.get("sensitivity") or {}
-    if not isinstance(sensitivity, dict) or set(sensitivity) - {"countries", "paths", "patterns", "confirm_timeout"}:
-        raise ValueError("sensitivity: needs `countries`, `paths`, `patterns` or `confirm_timeout`")
+    if not isinstance(sensitivity, dict) or set(sensitivity) - {"countries", "paths", "patterns", "confirm_timeout", "judge_max_chars"}:
+        raise ValueError("sensitivity: needs `countries`, `paths`, `patterns`, `confirm_timeout` or `judge_max_chars`")
     timeout = sensitivity.get("confirm_timeout", 60)
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
         raise ValueError(f"sensitivity.confirm_timeout: {timeout!r} needs a number of seconds above 0")
+    longest = sensitivity.get("judge_max_chars", 300)
+    if isinstance(longest, bool) or not isinstance(longest, int) or longest < 0:
+        raise ValueError(f"sensitivity.judge_max_chars: {longest!r} needs a number of characters")
     from .countries import known
 
     home = sensitivity.get("countries") or []

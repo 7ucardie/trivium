@@ -67,6 +67,7 @@ sensitivity:
   # "id" or "tel" before them. For the countries here a valid number is enough, e.g. [NL, BE].
   countries: []
   confirm_timeout: 60  # seconds `ask` waits for your answer; without one nothing is sent
+  judge_max_chars: 300  # for guard.judged: a longer prompt counts as not judged, unless the model finds it private
   paths: []          # - {path: ~/work/customers}
   patterns: []       # - {name: customer-number, regex: '\bCUST-\d{6}\b'}
 
