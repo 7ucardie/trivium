@@ -1,6 +1,6 @@
 """Make a prompt safe before it goes anywhere: the router, the decision log or a model.
 
-Six kinds of findings, each with its own action in the config's `guard` block:
+Seven kinds of findings, each with its own action in the config's `guard` block:
   secrets    keys, tokens, passwords and private keys, recognised by their shape
   hidden     invisible characters that can hide instructions in pasted text
   injection  text that poses as something other than the user's own words: chat control tokens, role
@@ -8,11 +8,13 @@ Six kinds of findings, each with its own action in the config's `guard` block:
   personal   payment card numbers, IBANs and national identification numbers (see countries.py)
   contact    e-mail addresses and phone numbers
   custom     your own patterns, from `sensitivity.patterns` in the config
+  uncertain  plain numbers that may be an identification number; off unless you turn it on
 
 A folder in `sensitivity.paths` counts as a finding for every prompt typed in it.
 
-The action `local` lets a prompt go to the local model only. `check` enforces it where a command for a
-cloud model is built, so no route around the router (--to, --via, a pick, the API) can skip it.
+The action `local` lets a prompt go to the local model only, and `confirm` lets it go to a cloud model after
+a person agreed. `check` enforces both where a command for a cloud model is built, so no route around the
+router (--to, --via, a pick, the API) can skip it.
 
 No model and no I/O, apart from comparing folders. The patterns are heuristics: they miss secrets without a known
 shape, and a finding is never printed or logged, only its kind.
@@ -26,9 +28,9 @@ from pathlib import Path
 
 from . import config, countries
 
-ACTIONS = ["off", "warn", "redact", "local", "block"]
+ACTIONS = ["off", "warn", "redact", "confirm", "local", "block"]  # from mild to strict
 DEFAULTS = {"secrets": "redact", "hidden": "redact", "injection": "warn", "personal": "warn",
-            "contact": "warn", "custom": "local"}
+            "contact": "warn", "custom": "local", "uncertain": "off"}
 FOLDER_ACTIONS = ["local", "block"]
 
 # (kind, pattern). With a group, only the group is the secret; without, the whole match.
@@ -115,6 +117,10 @@ class Blocked(ValueError):
     """The config says a prompt with this kind of finding must not go anywhere."""
 
 
+class NeedsApproval(Blocked):
+    """A person has to agree first, and has not."""
+
+
 class LocalOnly(Blocked):
     """The config keeps this prompt on the local model, and what was asked for is not that model."""
 
@@ -184,6 +190,20 @@ def scan(prompt: str, patterns: list[dict] | None = None, home: tuple[str, ...] 
     return kept
 
 
+def _findings(cfg: dict, prompt: str) -> list[tuple[str, str, int, int]]:
+    """scan() with this config, without the kinds that are off."""
+    todo = actions(cfg)
+    found = [f for f in scan(prompt, _patterns(cfg), _home(cfg)) if todo[f[0]] != "off"]
+    if todo["uncertain"] != "off":
+        maybe = [("uncertain", "possible-id", s, e) for _, s, e in countries.national_ids(prompt, _home(cfg), doubtful=True)]
+        maybe.sort(key=lambda f: (f[2], -f[3]))
+        for m in maybe:
+            if not _overlaps(m, found):
+                found.append(m)
+        found.sort(key=lambda f: (f[2], -f[3]))
+    return found
+
+
 def _overlaps(finding: tuple, others: list[tuple]) -> bool:
     return any(finding[2] < o[3] and o[2] < finding[3] for o in others)
 
@@ -218,7 +238,8 @@ def folder(cfg: dict, cwd: str | None) -> dict | None:
 
 
 def actions(cfg: dict) -> dict:
-    return {**DEFAULTS, **(cfg.get("guard") or {})}
+    # A plain `off` in YAML is the value false.
+    return {k: "off" if v is False else v for k, v in {**DEFAULTS, **(cfg.get("guard") or {})}.items()}
 
 
 def apply(cfg: dict, prompt: str, cwd: str | None = None) -> tuple[str, list[dict]]:
@@ -226,7 +247,7 @@ def apply(cfg: dict, prompt: str, cwd: str | None = None) -> tuple[str, list[dic
 
     Raises Blocked when a finding's category is set to block."""
     todo = actions(cfg)
-    findings = [f for f in scan(prompt, _patterns(cfg), _home(cfg)) if todo[f[0]] != "off"]
+    findings = _findings(cfg, prompt)
     summary: dict[tuple, dict] = {}
     for category, kind, _, _ in findings:
         entry = summary.setdefault((category, kind), {"category": category, "kind": kind,
@@ -255,12 +276,22 @@ def _redact(prompt: str, findings: list[tuple[str, str, int, int]]) -> str:
 
 
 def for_log(cfg: dict, prompt: str, report: list[dict]) -> str:
-    """The prompt as the decision log may keep it: the local model may read a `local` finding, but the
+    """The prompt as the decision log may keep it: a model may read a `local` or `confirm` finding, but the
     log must not collect them. Of a prompt from a sensitive folder nothing is kept."""
     if any(r["category"] == "folder" for r in report):
         return ""
+    return _without(cfg, prompt, ("local", "confirm"))
+
+
+def _without(cfg: dict, prompt: str, which: tuple[str, ...]) -> str:
     todo = actions(cfg)
-    return _redact(prompt, [f for f in scan(prompt, _patterns(cfg), _home(cfg)) if todo[f[0]] == "local"])
+    return _redact(prompt, [f for f in _findings(cfg, prompt) if todo[f[0]] in which])
+
+
+def for_router(cfg: dict, prompt: str) -> str:
+    """The prompt as the router may read it. A System One server can be another machine, and nobody has
+    agreed to anything yet when it is asked."""
+    return _without(cfg, prompt, ("confirm",)) if cfg["router"].get("backend") == "systemone" else prompt
 
 
 def local_only(report: list[dict]) -> list[dict]:
@@ -268,11 +299,57 @@ def local_only(report: list[dict]) -> list[dict]:
     return [r for r in report if r["action"] == "local"]
 
 
-def check(report: list[dict], vendor: str) -> None:
+def pending(report: list[dict], target: dict) -> list[dict]:
+    """The findings a person must agree to before this target may see the prompt."""
+    if target["vendor"] == "local":
+        return []
+    return [r for r in report if r["action"] == "confirm" and r.get("approved") != [target["vendor"], target["model"]]]
+
+
+def choices(report: list[dict], target: dict) -> list[str]:
+    """What a person may choose for the pending findings, next to keeping the prompt local or dropping it."""
+    # A secret is never sent as it is: no model needs the value.
+    secret = any(r["category"] == "secrets" for r in pending(report, target))
+    return ["redact"] if secret else ["redact", "once"]
+
+
+def settle(cfg: dict, prompt: str, report: list[dict], choice: str, target: dict) -> tuple[str, list[dict]]:
+    """The prompt and the findings after a person chose: `redact` replaces what was found, `once` lets it go
+    to this one target as it is."""
+    if choice not in choices(report, target):
+        raise ValueError(f"choice must be one of {choices(report, target)}")
+    if choice == "redact":
+        return _without(cfg, prompt, ("confirm",)), [
+            {**r, "action": "redact"} if r["action"] == "confirm" else r for r in report]
+    return prompt, [{**r, "approved": [target["vendor"], target["model"]]} if r["action"] == "confirm" else r for r in report]
+
+
+def withdraw(report: list[dict]) -> list[dict]:
+    """The findings without any approval: `once` is for one run."""
+    return [{k: v for k, v in r.items() if k != "approved"} for r in report]
+
+
+def check(report: list[dict], target: dict) -> None:
+    """Raise when a prompt with these findings must not go to this target, or not yet."""
+    check_local(report, target["vendor"])
+    if waiting := pending(report, target):
+        raise NeedsApproval(f"the prompt {_why(waiting)}, and your config wants you to agree before "
+                            f"it goes to {target['model']} ({target['vendor']}, cloud); nothing was sent")
+
+
+def check_local(report: list[dict], vendor: str) -> None:
     """Raise LocalOnly when a prompt with these findings must not go to this vendor."""
     if vendor != "local" and (kept := local_only(report)):
         raise LocalOnly(f"the prompt {_why(kept)}, and your config keeps that "
                         f"on the local model; it was not sent to {vendor}")
+
+
+def local_name(cfg: dict) -> str | None:
+    return next((n for n, t in cfg["targets"].items() if t["vendor"] == "local"), None)
+
+
+def can_stay_local(cfg: dict) -> bool:
+    return bool(local_name(cfg)) and config.answers_locally(cfg)
 
 
 def local_target(cfg: dict, report: list[dict]) -> str | None:
@@ -282,11 +359,10 @@ def local_target(cfg: dict, report: list[dict]) -> str | None:
     kept = local_only(report)
     if not kept:
         return None
-    names = [n for n, t in cfg["targets"].items() if t["vendor"] == "local"]
-    if not names or not config.answers_locally(cfg):
+    if not can_stay_local(cfg):
         raise LocalOnly(f"the prompt {_why(kept)}, and your config keeps that on "
                         "the local model, but this setup has no local model that can answer; nothing was sent")
-    return names[0]
+    return local_name(cfg)
 
 
 def _why(report: list[dict]) -> str:
@@ -297,5 +373,6 @@ def _why(report: list[dict]) -> str:
 
 def describe(report: list[dict], verb: bool = True) -> str:
     """"redacted 1 github-token, warning: 1 card-number": never the finding itself."""
-    words = {"redact": "redacted", "warn": "found", "block": "found", "local": "kept local for"}
+    words = {"redact": "redacted", "warn": "found", "block": "found", "local": "kept local for",
+             "confirm": "asks before sending"}
     return ", ".join((f"{words[r['action']]} " if verb else "") + f"{r['count']} {r['kind']}" for r in report)

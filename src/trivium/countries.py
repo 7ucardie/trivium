@@ -1,6 +1,6 @@
 """Phone numbers written without a country code, and national identification numbers, per country.
 
-Every country is checked, but worldwide more than half of all nine-digit numbers are valid somewhere. So a
+Every country is checked, but worldwide about 30% of all nine-digit numbers are valid somewhere. So a
 number counts when its shape gives it away, or when a word such as "id" or "tel" stands before it. For the
 countries in `sensitivity.countries` a valid number is enough.
 
@@ -383,13 +383,15 @@ def known() -> set[str]:
     return set(phone_plans()) | ID_COUNTRIES
 
 
-def national_ids(text: str, home: tuple[str, ...] = ()) -> list[tuple[str, int, int]]:
-    """(name, start, end) per national identification number."""
+def national_ids(text: str, home: tuple[str, ...] = (), doubtful: bool = False) -> list[tuple[str, int, int]]:
+    """(name, start, end) per national identification number; with doubtful, instead the plain numbers that
+    are valid somewhere while nothing else says they are one."""
     found: dict[tuple[int, int], set[str]] = {}
     for country, name, shape, check, strong in IDS:
         for m in shape.finditer(text):
-            if (country in home or strong is True or (strong and strong.search(m.group()))
-                    or _labelled(_ID_LABEL, text, m.start())) and len(set(_digits(m.group()))) > 1 and check(m.group()):
+            evident = (country in home or strong is True or bool(strong and strong.search(m.group()))
+                       or _labelled(_ID_LABEL, text, m.start()))
+            if evident != doubtful and len(set(_digits(m.group()))) > 1 and check(m.group()):
                 found.setdefault(m.span(), set()).add(name)
     # Valid in more than one country: do not claim to know which.
     return [(min(names) if len(names) == 1 else "national-id", *span) for span, names in found.items()]

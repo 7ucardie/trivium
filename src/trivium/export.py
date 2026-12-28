@@ -38,6 +38,8 @@ def rows_from_log(records: list[dict], cfg: dict, only_rated: bool = False,
     feedback = {r["decision"]: r for r in records if r.get("type") == "feedback"}
     # The terminal app and the dashboard log a separate "pick" when another target is chosen.
     picks = {r["decision"]: r["target"] for r in records if r.get("type") == "pick"}
+    # Someone who kept a sensitive prompt local did not say which model fits it.
+    kept_local = {r["decision"] for r in records if r.get("type") == "approval" and r.get("choice") == "local"}
     rows: dict[tuple, dict] = {}
     skipped = {"no router answers": 0, "unrated": 0, "before --since": 0, "prompt not kept": 0, "unknown questions": 0}
     for r in records:
@@ -66,7 +68,7 @@ def rows_from_log(records: list[dict], cfg: dict, only_rated: bool = False,
         router_labels = {q: a["choice"] for q, a in answers.items()}
         should = (fb or {}).get("should") or (r["target"] if picked else None)
         # "good" on a prompt the guard kept local says nothing about what the router answered.
-        if fb and fb.get("verdict") == "good" and not should and not r.get("kept_local"):
+        if fb and fb.get("verdict") == "good" and not should and not r.get("kept_local") and r["id"] not in kept_local:
             label, expect = "confirmed-target", router_labels
         elif should and should != r.get("routed"):
             inferred = labels_for_target(cfg, answers, should)
