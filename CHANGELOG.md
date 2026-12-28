@@ -6,10 +6,6 @@ What changed in Trivium, newest first. Dates are the day the change was pushed t
 
 ### Added
 
-- **Models on another machine:** a `claude` target with a `base_url` uses an Anthropic-compatible server, such as
-  [Splash](https://github.com/incoai/splash) on a Mac. A prompt that needs no tools is answered directly, without
-  Claude Code; `fallback` takes over when the server is down. The guard sees the server as a cloud model, unless
-  you mark it `private: true`: then prompts that must stay local may go there too.
 - **Guard action `local`:** a prompt with such a finding is answered by the local model or refused, never
   sent to a cloud model, also with `--to`, `--via`, `--no-local`, a pick or `/api/run`, and when the
   router fails. The decision log keeps a placeholder. Set it per kind, for example `personal: local`; the
@@ -23,6 +19,10 @@ What changed in Trivium, newest first. Dates are the day the change was pushed t
   command line, in the terminal app and in the dashboard. Keep it local, redact it, send it once, or send
   nothing. Other applications use `/api/approve`; `/api/run` answers 409 until then.
 - **Guard kind `uncertain`** (off): plain numbers that are a valid identification number in some country.
+- **Models on another machine:** a `claude` target with a `base_url` uses an Anthropic-compatible server, such as
+  [Splash](https://github.com/incoai/splash) on a Mac. A prompt that needs no tools is answered directly, without
+  Claude Code; `fallback` takes over when the server is down. The guard sees the server as a cloud model, unless
+  you mark it `private: true`: then prompts that must stay local may go there too.
 
 ### Fixed
 

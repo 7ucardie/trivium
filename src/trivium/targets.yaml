@@ -38,8 +38,8 @@ router:
   laya_max_request_chars: 300  # Laya reads ~320 tokens and cuts the end; shorter keeps the repo sentence
 
 # What to do with a prompt before it goes to the router, the decision log or a model.
-# off, warn (say so and go on), redact (replace it with a placeholder and go on), local (confirm
-# (ask you before a cloud model gets it), local (only the local model may see it; refused if that cannot answer) or block (refuse).
+# off, warn (say so and go on), redact (replace it with a placeholder and go on), confirm (ask you before a
+# cloud model gets it), local (only the local model may see it; refused if that cannot answer) or block (refuse).
 guard:
   secrets: redact    # keys, tokens, passwords and private keys, recognised by their shape
   hidden: redact     # invisible characters that can hide instructions in pasted text; redact removes them
