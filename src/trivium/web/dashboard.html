@@ -328,7 +328,7 @@ async function choose(name) {
 function askApproval(mode) {
   const t = targets.find((x) => x.name === chosen) || current.target;
   const labels = { local: "Keep local", redact: "Redact and send", once: "Send as it is, once" };
-  $("approve-text").textContent = `May be sensitive: ${current.needs_approval.found}. Destination: ${t.model} (${t.vendor}, cloud).`;
+  $("approve-text").textContent = `May be sensitive: ${current.needs_approval.found}. Destination: ${t.model} (${t.where}).`;
   const row = $("approve-choices");
   row.replaceChildren();
   const close = () => { $("approve").hidden = true; };
@@ -353,8 +353,8 @@ function askApproval(mode) {
 
 async function run(mode, approved) {
   $("run-error").textContent = "";
-  const vendor = (targets.find((x) => x.name === chosen) || current.target).vendor;
-  if (current.needs_approval && vendor !== "local" && !approved) { askApproval(mode); return; }
+  const stays = (targets.find((x) => x.name === chosen) || current.target).stays_local;
+  if (current.needs_approval && !stays && !approved) { askApproval(mode); return; }
   const body = { id: current.id, target: chosen, mode };
   if (mode === "terminal") {
     try {

@@ -6,6 +6,7 @@ and talk about one decision at a time by its id.
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import stat
@@ -36,7 +37,7 @@ class Router:
     def target_info(self, name: str) -> dict:
         t = self.cfg["targets"][name]
         return {"name": name, "vendor": t["vendor"], "model": t["model"], "tier": t["tier"],
-                "effort": t.get("effort")}
+                "effort": t.get("effort"), "stays_local": guard.is_local(t), "where": guard.where(t)}
 
     def decide(self, prompt: str, cwd: str) -> dict:
         """Route a prompt, log the decision, and return it with the likeliest alternatives."""
@@ -55,7 +56,11 @@ class Router:
         if only:
             if not decision.answers:
                 raise guard.LocalOnly("the router failed and the prompt must stay local; nothing was sent")
-            policy.keep_local(decision, only, guard.describe(guard.local_only(guarded), verb=False))
+            only = launch.keep_local(self.cfg, decision, only, guard.describe(guard.local_only(guarded), verb=False))
+        else:
+            decision.target, down = launch.reachable(self.cfg, decision.target)
+            if down:
+                decision.reason += f"; {down}"
         if not self.local_ok() and self.cfg["targets"][decision.target]["vendor"] == "local":
             decision.target = policy.via(self.cfg, decision.target, "claude")
         alternatives = []
@@ -95,7 +100,7 @@ class Router:
         if choice == "local":
             if not guard.can_stay_local(self.cfg):
                 raise ValueError("this setup has no local model that can answer")
-            target = guard.local_name(self.cfg)
+            target, _ = launch.reachable(self.cfg, guard.local_name(self.cfg), stay=True)
         else:
             d["prompt"], d["guard"] = guard.settle(self.cfg, d["prompt"], d["guard"], choice, info)
         d["needs_approval"] = self.approval(d["guard"])
@@ -120,13 +125,22 @@ class Router:
         return None if info["vendor"] == "local" else launch.argv(
             info, prompt, one_shot=one_shot, guarded=guarded)
 
-    def one_shot(self, target: str, prompt: str, cwd: str, guarded: list[dict]):
-        """Yield (kind, text) events for a one-shot answer: "text", "status" or "error" (see stream.py)."""
+    def direct(self, target: str, answers: dict | None) -> bool:
+        """Whether this target answers the prompt over its API instead of in Claude Code."""
+        return launch.direct(self.cfg["targets"][target], answers)
+
+    def one_shot(self, target: str, prompt: str, cwd: str, guarded: list[dict], answers: dict | None = None):
+        """Yield (kind, text) events for a one-shot answer: "text", "status" or "error" (see stream.py).
+        answers: the router's, so a server answers a prompt that needs no tools directly."""
         info = self.cfg["targets"][target]
         if info["vendor"] == "local":
             yield "status", "answering with the local model"
             for chunk in self.engine.generate(prompt):
                 yield "text", chunk
+            return
+        if launch.direct(info, answers):
+            guard.check(guarded, info)  # no command is built, so launch.argv does not check it
+            yield from self._direct(info, prompt)
             return
         cmd = launch.argv(info, prompt, one_shot=True, guarded=guarded, stream=True)
         parse = stream.claude_events if info["vendor"] == "claude" else stream.codex_events
@@ -144,6 +158,25 @@ class Router:
             return
         if code and not errored:
             yield "error", f"{cmd[0]} exited with code {code}"
+
+    def _direct(self, info: dict, prompt: str):
+        import http.client
+        import urllib.error
+        import urllib.request
+
+        body = json.dumps({"model": info["model"], "max_tokens": 8192, "stream": True,
+                           "messages": [{"role": "user", "content": prompt}]}).encode()
+        req = urllib.request.Request(launch.base_url(info) + "/v1/messages", body, {
+            "content-type": "application/json", "anthropic-version": "2023-06-01",
+            "authorization": f"Bearer {launch.api_key(info)}"})
+        yield "status", f"asking {info['model']} directly (no tools needed)"
+        try:
+            with urllib.request.urlopen(req, timeout=600) as r:
+                yield from stream.anthropic_events(line.decode("utf-8", "replace") for line in r)
+        except urllib.error.HTTPError as error:
+            yield "error", f"{info['base_url']} answered {error.code}: {error.read()[:200].decode('utf-8', 'replace')}"
+        except (OSError, http.client.HTTPException) as error:
+            yield "error", f"{info['base_url']} did not answer: {error}"
 
     def open_in_terminal(self, target: str, prompt: str, cwd: str, guarded: list[dict]) -> Path | None:
         """Open a new terminal window running the interactive CLI for this target in cwd."""

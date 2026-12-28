@@ -172,7 +172,7 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
                     return self._json(200, d)
                 if path == "/api/pick":
                     d = self._decision(body)
-                    guard.check_local(d["guard"], cfg["targets"][policy.resolve_to(cfg, body["target"])]["vendor"])
+                    guard.check_local(d["guard"], cfg["targets"][policy.resolve_to(cfg, body["target"])])
                     return self._json(200, router.pick(d["id"], body["target"]))
                 if path == "/api/approve":
                     d = self._decision(body)
@@ -202,7 +202,7 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
                     count("generates")
                     # One JSON object per line: {"kind": "text" | "status" | "error", "text": ...}
                     events = (json.dumps({"kind": k, "text": t}) + "\n"
-                              for k, t in router.one_shot(target, prompt, d["cwd"], guarded))
+                              for k, t in router.one_shot(target, prompt, d["cwd"], guarded, d["answers"]))
                     return self._stream(events, "application/x-ndjson")
                 self._json(404, {"error": "not found"})
             except guard.NeedsApproval as error:

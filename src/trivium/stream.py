@@ -51,6 +51,26 @@ def claude_events(lines: Iterable[str]) -> Iterator[Event]:
                 yield "text", e["result"]  # no partial messages arrived: show the final answer
 
 
+def anthropic_events(lines: Iterable[str]) -> Iterator[Event]:
+    """The server-sent events of an Anthropic Messages stream, for a server target answered directly."""
+    thinking = False
+    for line in lines:
+        if not line.startswith("data:"):
+            continue
+        try:
+            e = json.loads(line[5:])
+        except json.JSONDecodeError:
+            continue
+        delta = e.get("delta") or {}
+        if e.get("type") == "content_block_delta" and delta.get("type") == "text_delta":
+            yield "text", delta.get("text", "")
+        elif e.get("type") == "content_block_delta" and delta.get("type") == "thinking_delta" and not thinking:
+            thinking = True
+            yield "status", "thinking"
+        elif e.get("type") == "error":
+            yield "error", (e.get("error") or {}).get("message", "the server reported an error")
+
+
 def codex_events(lines: Iterable[str]) -> Iterator[Event]:
     for line in lines:
         try:

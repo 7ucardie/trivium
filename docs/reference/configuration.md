@@ -43,6 +43,57 @@ curl -X POST http://127.0.0.1:8765/api/targets \\
 - The overrides win over `targets.yaml`. To go back, delete the entry or the file and restart the server.
 - Trivium does not check that the model exists; a wrong name fails when `claude` or `codex` starts.
 
+## A model on another machine (Splash)
+
+A `claude` target with a `base_url` uses that Anthropic-compatible server instead of Anthropic, for example a
+big model on your Mac through [Splash](https://github.com/incoai/splash). On the Mac:
+
+```sh
+splash serve --model unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M --host 0.0.0.0 --allowed-host mymac.local --api-key KEY
+```
+
+Where Trivium runs, set `SPLASH_API_KEY=KEY` for `ask serve` and `ask`, add the target and point a rule at it:
+
+```yaml
+targets:
+  splash: {vendor: claude, tier: local, model: "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M", base_url: "http://mymac.local:8000", context: 131072, fallback: claude-haiku, private: true}
+rules:
+  - when: {kind: [quick_answer, writing], difficulty: trivial, tools: none}
+    to: splash
+```
+
+| Setting | Meaning |
+|---|---|
+| `base_url` | Root of the server; a trailing `/v1` is fine |
+| `context` | The server's context window in tokens, so Claude Code compacts in time |
+| `api_key_env` | Another variable for the key than `SPLASH_API_KEY` |
+| `fallback` | Target to use when the server does not answer `/health` within two seconds; without it Trivium does not check |
+| `private` | `true`: the server is yours, see below. Default `false` |
+
+- A prompt the router reads as needing no tools is answered over the server's API. Other prompts open Claude
+  Code against the server.
+- The key is in a settings file next to your config (`server-*.json`, readable by you only), not on the command
+  line. Your claude.ai login and `ANTHROPIC_API_KEY` are not sent to the server.
+- `--via claude` and `--no-local` mean Anthropic, never this server.
+- A target picked in the dashboard or the terminal app is not checked first; you see the error.
+- Splash speaks plain HTTP. Keep it on a network you trust, such as Tailscale, not the internet.
+
+### Your own server and sensitive prompts
+
+To the [guard](#guard), a server is a cloud model: it never gets a prompt that must stay local, and `confirm`
+asks first. With `private: true` it counts as local:
+
+- When the router picks it, a prompt with a `local` finding goes there, and `confirm` does not ask.
+- When the router picks a cloud model, such a prompt goes to the local model, or to the private server if the
+  local model cannot answer (`llamacpp`, `laya`).
+- When it is down, such a prompt goes to the local model or is refused. A `fallback` in the cloud never gets a
+  `local` finding, and gets a `confirm` finding only after you agree.
+- With `systemone` as the router it does not help: that server would read the prompt first.
+
+Set it only for a machine you control. Trivium believes what you write, it cannot check whose server it is.
+Claude Code keeps its own tools there: web search or an MCP server you connected can still send text elsewhere.
+Direct answers have no tools.
+
 ## Guard
 
 Before a prompt goes to the router, the decision log or a model, Trivium checks it for seven kinds of
@@ -79,7 +130,7 @@ guard:
 | `block` | The prompt is refused: nothing is routed, logged or sent. `ask` exits with code 2, the API answers 400 |
 
 With `local`, for example `personal: local`, the router still answers its questions, but the target is
-always the local one:
+always the local one, or [your own server](#your-own-server-and-sensitive-prompts):
 
 - `--to`, `--via` and `--no-local` with a cloud model, `/api/pick` and `/api/run` are refused too. The
   check sits where the command for `claude` or `codex` is built.
