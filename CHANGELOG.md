@@ -30,6 +30,7 @@ What changed in Trivium, newest first. Dates are the day the change was pushed t
 
 ### Fixed
 
+- **Router down in the terminal app and dashboard:** they stopped with an error instead of using `fallback`.
 - **`ask --ask` never asked** on macOS and Linux: it could not open the terminal and kept the router's choice
   without saying so. The same goes for `router.ask_when_unsure`.
 - **`off` in the `guard` block** was refused, because YAML reads a plain `off` as false.

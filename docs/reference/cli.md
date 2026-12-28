@@ -10,7 +10,6 @@ ask --to opus "..."                              # skip the router: target, shor
 ask --via codex "..."                            # keep the routed tier, use the other vendor
 ask --no-local "..."                             # never answer with the local model
 ask targets                                      # list targets and the config file in use
-ask token                                        # the token for the JSON API; --router: for another machine
 ```
 
 `--ask` shows the three likeliest targets with their probability, computed by routing the top
@@ -42,5 +41,6 @@ seconds. To start the server at every login instead of by hand:
 ask service install        # macOS: a launchd agent, logs to ~/Library/Logs/trivium.log
                            # Windows: a logon task, logs to %LOCALAPPDATA%	rivium	rivium.log
 ask service status
+ask token                  # the token for the JSON API; --router: the one for another machine
 ask service uninstall
 ```
