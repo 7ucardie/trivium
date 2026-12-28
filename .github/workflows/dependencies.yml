@@ -1,0 +1,62 @@
+name: dependencies
+
+# The test workflow uses fake engines and none of the real packages, so it says nothing about an update of
+# them. This one installs what uv.lock names, on Linux and on a Mac, and routes prompts with the real Qwen.
+on:
+  pull_request:
+    paths:
+      - pyproject.toml
+      - uv.lock
+      - src/trivium/engine.py
+      - src/trivium/_semif/**
+      - scripts/check_routing.py
+      - .github/workflows/dependencies.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependencies-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]  # GitHub's own Mac: free for a public repository, Apple Silicon
+        python: ["3.10", "3.13"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - run: uv sync --locked
+      - name: Import the default runtime
+        run: |
+          uv run --locked python -c "import transformers, huggingface_hub, yaml; import trivium.engine"
+          if [ "$RUNNER_OS" = macOS ]; then
+            uv run --locked python -c "import mlx.core, mlx_lm; from mlx_lm import stream_generate; from mlx_lm.sample_utils import make_sampler; import trivium._semif.mlx_backend"
+          fi
+      - run: uv run --locked pytest -q
+
+  extras:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - run: uv sync --locked --extra torch --extra laya
+      - run: uv run --locked --extra torch --extra laya python -c "import torch, accelerate, laya; import trivium._semif.core, trivium._semif.shared, trivium.laya_engine; from transformers import TextIteratorStreamer"
+
+  routing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - run: uv sync --locked --extra llamacpp
+      - run: uv run --locked --extra llamacpp python scripts/check_routing.py --prompts 40

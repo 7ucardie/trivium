@@ -44,6 +44,10 @@ trivium = "trivium.cli:main"
 [dependency-groups]
 dev = ["pytest>=8", "build>=1.2", "twine>=6"]
 
+[tool.uv]
+# Never lock a version younger than this: a hijacked release is usually found and removed within days.
+exclude-newer = "3 days"
+
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
