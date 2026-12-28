@@ -41,7 +41,8 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then
             uv run --locked python -c "import mlx.core, mlx_lm; from mlx_lm import stream_generate; from mlx_lm.sample_utils import make_sampler; import trivium._semif.mlx_backend"
           fi
-      - run: uv run --locked pytest -q
+      - run: uv run --locked pytest -v -o faulthandler_timeout=60
+        timeout-minutes: 5
 
   extras:
     runs-on: ubuntu-latest
