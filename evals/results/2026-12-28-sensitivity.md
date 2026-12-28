@@ -77,7 +77,7 @@ Time per prompt (median of 40): 15.3 s for the three questions, 18.8 s with one 
 ## Reading
 
 - The model keeps the subject apart from the secret: no alarm on a single look-alike in either half.
-- What it misses is about people or companies that are only half named (initials, "my client", "our margin").
+- Three of the four misses do not name anyone in full (initials, "my client", "our margin"); the fourth does.
 - The threshold does not carry over perfectly: 100% on dev became 87%. Three of the four misses are under 0.16.
 - `what` catches all 30 at 13% alarm on look-alikes and 1.6% on everyday prompts. It was not the choice on dev, so
   this is a lead, not a result.
