@@ -53,7 +53,50 @@ def load_engine(cfg: dict, name: str):
     return Engine(cfg["router"])
 
 
+def connect(cfg: dict, name: str | None = None) -> Remote | None:
+    """The router on another machine (router.url), or None when it is not set or cannot be used. The config in
+    memory then describes that router, so what depends on it (the correction model, whether the local model
+    can answer) is right. Sends no prompt."""
+    url = cfg["router"].get("url")
+    if not url:
+        return None
+    name = backend_name(cfg, name)
+    remote = Remote(cfg["router"]["port"], url)
+    if not remote.alive():
+        why = remote.why
+    elif remote.backend != name:
+        why = f"it uses the {remote.backend} router, not {name}"
+    elif remote.router.get("runtime", "mlx") not in config.RUNTIMES:
+        why = "it does not say which router it is"
+    else:
+        cfg["router"].update({k: remote.router.get(k) for k in config.ROUTER_IDENTITY if k in remote.router})
+        return remote
+    print(f"trivium: not using the router at {url}: {why}; trying this machine", file=sys.stderr)
+    return None
+
+
+class NoRouter:
+    """In place of a router when neither the other machine nor this one has one: every prompt goes to the
+    fallback target."""
+
+    metadata, load_seconds = {"source": "none"}, 0.0
+
+    def __init__(self, error: Exception):
+        self.error = error
+
+    def route(self, state: dict, questions: dict):
+        raise RuntimeError(f"no router on this machine either: {self.error}")
+
+    def generate(self, prompt: str, max_tokens: int = 2048):
+        raise RuntimeError(f"no local model on this machine: {self.error}")
+
+
 def backend(cfg: dict, name: str | None = None):
+    """The router on another machine if there is one, else the one on this machine."""
+    return connect(cfg, name) or own_backend(cfg, name)
+
+
+def own_backend(cfg: dict, name: str | None = None):
     """The warm server if it is up and runs the backend asked for, else load in-process."""
     name = backend_name(cfg, name)
     remote = Remote(cfg["router"]["port"])
@@ -65,7 +108,12 @@ def backend(cfg: dict, name: str | None = None):
               f"loading {name} in-process (restart `ask serve` to switch it)", file=sys.stderr)
     else:
         print(f"trivium: loading the {name} router in-process (run `ask serve` to keep it warm)", file=sys.stderr)
-    return load_engine(cfg, name)
+    try:
+        return load_engine(cfg, name)
+    except (ImportError, OSError, RuntimeError) as error:
+        if not cfg["router"].get("url"):
+            raise
+        return NoRouter(error)  # a machine that leans on another one need not have a model
 
 
 def raw_route(cfg: dict, engine, prompt: str, repo: str | None, cache_as: str | None = None) -> tuple[dict, float]:
@@ -222,6 +270,7 @@ def run(argv: list[str]) -> int:
         parser.error("no prompt given")
 
     cfg = config.load()
+    remote = connect(cfg)  # first, because it decides whether a local model can answer; sends no prompt
     # Before anything else: what the guard removes must not reach the router, the log or a model.
     try:
         prompt, guarded = guard.apply(cfg, prompt, os.getcwd())
@@ -239,12 +288,12 @@ def run(argv: list[str]) -> int:
     name = backend_name(cfg)
     cwd = os.getcwd()
     repo = state.repo_name(cwd)
-    engine, elapsed, picked = None, None, None
+    engine, elapsed, picked = remote, None, None
 
     if args.to:
         decision = policy.Decision(policy.resolve_to(cfg, args.to), "manual --to")
     else:
-        engine = backend(cfg)
+        engine = remote or (own_backend(cfg) if cfg["router"].get("url") else backend(cfg))
         decision, elapsed = route(cfg, engine, guard.for_router(cfg, prompt), repo, name)
         if only and not decision.answers:
             print("trivium: blocked: the router failed and the prompt must stay local; nothing was sent",
@@ -362,10 +411,14 @@ def cmd_serve(argv: list[str]) -> int:
         print(f"trivium: port {port} is in use by another program; set router.port to a free port.",
               file=sys.stderr)
         return 1
+    engine = connect(cfg)
+    if engine:
+        serve(engine, port, name, cfg)
+        return 0
     engine = load_engine(cfg, name)
     # Warm up: the first call at a new shape compiles kernels.
     engine.route(state.build("warm up", None, 100), cfg["questions"])
-    serve(engine, cfg["router"]["port"], name)
+    serve(engine, port, name, cfg)
     return 0
 
 
@@ -635,6 +688,13 @@ def cmd_token(argv: list[str]) -> int:
     """Print the API token, for connecting another dashboard or script to `ask serve`."""
     from . import security
 
+    parser = argparse.ArgumentParser(prog="ask token")
+    parser.add_argument("--router", action="store_true",
+                        help="the token for another machine that uses the router here (TRIVIUM_ROUTER_TOKEN)")
+    if parser.parse_args(argv).router:
+        print(security.router_token())
+        print(f"(stored in {security.router_token_path()}; set it as TRIVIUM_ROUTER_TOKEN on the other machine)", file=sys.stderr)
+        return 0
     print(security.token())
     print(f"(stored in {security.token_path()}; send it as {security.TOKEN_HEADER})", file=sys.stderr)
     return 0

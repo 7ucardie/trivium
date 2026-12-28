@@ -189,12 +189,33 @@ def temperatures(cfg: dict, backend: str) -> dict:
     return (cfg.get("calibration") or {}).get(backend) or {}
 
 
+ROUTER_IDENTITY = ("runtime", "model", "revision", "gguf", "gguf_repo")  # which router scores come from
+
+
+def listen_address(cfg: dict) -> tuple[str, int] | None:
+    """(address, port) of router.remote_listen, or None when no other machine may use this router."""
+    value = cfg["router"].get("remote_listen")
+    if not value:
+        return None
+    host, _, port = str(value).rpartition(":")
+    return host, int(port)
+
+
 def validate(cfg: dict) -> None:
     questions, targets = cfg["questions"], cfg["targets"]
     if removed := REMOVED_BACKENDS.get(cfg["router"].get("backend", "semif")):
         raise ValueError(f"router.backend: {removed}")
     if cfg["router"].get("backend", "semif") not in BACKENDS:
         raise ValueError(f"router.backend must be one of {BACKENDS}")
+    url, listen = cfg["router"].get("url"), cfg["router"].get("remote_listen")
+    if url and not re.fullmatch(r"https?://[^\s/\"'@]+/?", str(url)):
+        raise ValueError("router.url needs the root of `ask serve` on another machine, e.g. http://100.64.0.5:8766")
+    if listen and not re.fullmatch(r"[A-Za-z0-9.-]+:\d{1,5}", str(listen)):
+        raise ValueError("router.remote_listen needs an address of this machine and a port, e.g. 100.64.0.5:8766")
+    if listen and listen_address(cfg)[1] == cfg["router"].get("port"):
+        raise ValueError("router.remote_listen needs another port than router.port")
+    if url and listen:
+        raise ValueError("router.url and router.remote_listen exclude each other: one machine has the model")
     if cfg["router"].get("runtime", "mlx") not in RUNTIMES:
         raise ValueError(f"router.runtime must be one of {RUNTIMES}")
     for backend, temps in (cfg.get("calibration") or {}).items():

@@ -94,6 +94,42 @@ Set it only for a machine you control. Trivium believes what you write, it canno
 Claude Code keeps its own tools there: web search or an MCP server you connected can still send text elsewhere.
 Direct answers have no tools.
 
+## The router on another machine
+
+A machine without a GPU can use the router of another machine of yours, such as a Mac, instead of taking
+seconds per prompt on its own CPU.
+
+On the Mac, set an address of the Mac itself and a free port, and restart `ask serve`:
+
+```yaml
+router:
+  remote_listen: 100.64.0.5:8766   # for example its Tailscale address
+```
+
+On the other machine:
+
+```yaml
+router:
+  url: http://100.64.0.5:8766
+```
+
+and set `TRIVIUM_ROUTER_TOKEN` there to what `ask token --router` prints on the Mac.
+
+- **What is open:** a second server on that port, with `/health`, `/route` and `/generate`. Each needs the router
+  token. The dashboard and `/api`, which start `claude` and `codex`, stay on 127.0.0.1, and the router token
+  does not work there.
+- **Every prompt goes to that machine**, also one that must stay local: by setting `router.url` you say it is
+  yours. The `local` target answers there too. Do not point it at someone else's machine.
+- It is plain HTTP. Listen on a VPN address such as Tailscale's. `0.0.0.0` listens on every network you join.
+- `ask serve` keeps trying when the address is not there yet, for example before Tailscale is up.
+- Both machines need the same `router.backend`. Runtime and model are taken from the Mac, and so is the choice of
+  the shipped correction model. One you saved with `ask correct --write` is applied to any router: remove it
+  if you fitted it on another one.
+- When the Mac does not answer or refuses the token, Trivium says so and uses the router on this machine. Without
+  one, prompts go to `fallback`, and a prompt that must stay local is refused.
+- `ask serve` on this machine uses the Mac too. Started while the Mac is down, it needs its own router, and keeps
+  that until you restart it.
+
 ## Guard
 
 Before a prompt goes to the router, the decision log or a model, Trivium checks it for seven kinds of

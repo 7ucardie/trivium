@@ -6,6 +6,7 @@ and talk about one decision at a time by its id.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import shlex
@@ -35,9 +36,10 @@ class Router:
         return config.answers_locally(self.cfg)
 
     def target_info(self, name: str) -> dict:
-        t = self.cfg["targets"][name]
+        t, url = self.cfg["targets"][name], self.cfg["router"].get("url")
+        where = f"your own machine {url}" if url and t["vendor"] == "local" else guard.where(t)
         return {"name": name, "vendor": t["vendor"], "model": t["model"], "tier": t["tier"],
-                "effort": t.get("effort"), "stays_local": guard.is_local(t), "where": guard.where(t)}
+                "effort": t.get("effort"), "stays_local": guard.is_local(t), "where": where}
 
     def decide(self, prompt: str, cwd: str) -> dict:
         """Route a prompt, log the decision, and return it with the likeliest alternatives."""
@@ -47,6 +49,8 @@ class Router:
         cwd = str(Path(cwd).expanduser().resolve())
         if not Path(cwd).is_dir():
             raise ValueError(f"not a directory: {cwd}")
+        if self.cfg["router"].get("url"):
+            self.engine  # connects first, because that decides whether a local model can answer
         # Before anything else: what the guard removes must not reach the router, the log or a model.
         prompt, guarded = guard.apply(self.cfg, prompt, cwd)
         only = guard.local_target(self.cfg, guarded)
@@ -135,8 +139,11 @@ class Router:
         info = self.cfg["targets"][target]
         if info["vendor"] == "local":
             yield "status", "answering with the local model"
-            for chunk in self.engine.generate(prompt):
-                yield "text", chunk
+            try:
+                for chunk in self.engine.generate(prompt):
+                    yield "text", chunk
+            except (OSError, http.client.HTTPException) as error:  # a router on another machine went away
+                yield "error", f"the local model stopped answering: {error}"
             return
         if launch.direct(info, answers):
             guard.check(guarded, info)  # no command is built, so launch.argv does not check it
@@ -160,7 +167,6 @@ class Router:
             yield "error", f"{cmd[0]} exited with code {code}"
 
     def _direct(self, info: dict, prompt: str):
-        import http.client
         import urllib.error
         import urllib.request
 

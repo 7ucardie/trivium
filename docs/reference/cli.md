@@ -42,5 +42,6 @@ seconds. To start the server at every login instead of by hand:
 ask service install        # macOS: a launchd agent, logs to ~/Library/Logs/trivium.log
                            # Windows: a logon task, logs to %LOCALAPPDATA%	rivium	rivium.log
 ask service status
+ask token                  # the token for the JSON API; --router: the one for another machine
 ask service uninstall
 ```

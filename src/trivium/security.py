@@ -7,6 +7,9 @@ it. Three checks:
     answer for allowed origins; a page on another site cannot even send the request.
   - /api needs the token from ~/.local/state/trivium/api-token. The dashboard gets it inside its own
     page, which other origins cannot read. Another tool, such as your own dashboard, can read the file.
+
+Another machine never talks to that server. With router.remote_listen a second one runs on its own port,
+with the router and nothing else, and with a token of its own that opens nothing here.
 """
 
 from __future__ import annotations
@@ -25,8 +28,21 @@ def token_path() -> Path:
     return Path(os.environ.get("TRIVIUM_TOKEN_FILE", log.LOG.parent / "api-token"))
 
 
+def router_token_path() -> Path:
+    return Path(os.environ.get("TRIVIUM_ROUTER_TOKEN_FILE", log.LOG.parent / "router-token"))
+
+
 def token() -> str:
-    path = token_path()
+    """For the dashboard and /api."""
+    return _token(token_path())
+
+
+def router_token() -> str:
+    """For another machine that uses the router here."""
+    return _token(router_token_path())
+
+
+def _token(path: Path) -> str:
     if path.exists():
         return path.read_text().strip()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -56,4 +72,4 @@ def origin_ok(origin: str | None, port: int, extra: list[str]) -> bool:
 
 
 def token_ok(sent: str | None, expected: str) -> bool:
-    return bool(sent) and hmac.compare_digest(sent, expected)
+    return bool(sent) and hmac.compare_digest(sent.encode(), expected.encode())
