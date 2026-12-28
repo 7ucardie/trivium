@@ -45,7 +45,7 @@ curl -X POST http://127.0.0.1:8765/api/targets \\
 
 ## Guard
 
-Before a prompt goes to the router, the decision log or a model, Trivium checks it for six kinds of
+Before a prompt goes to the router, the decision log or a model, Trivium checks it for seven kinds of
 content. Each kind has its own action in the `guard` block:
 
 ```yaml
@@ -56,6 +56,7 @@ guard:
   personal: warn
   contact: warn
   custom: local
+  uncertain: off
 ```
 
 | Kind | What it finds | Default |
@@ -66,12 +67,14 @@ guard:
 | `personal` | Payment card numbers, IBANs of all 89 countries that use them, and national identification numbers of 55 countries, see [Countries](#countries) | `warn` |
 | `contact` | E-mail addresses and phone numbers of all countries, see [Countries](#countries) | `warn` |
 | `custom` | Your own patterns, see [Sensitive folders and patterns](#sensitive-folders-and-patterns) | `local` |
+| `uncertain` | Plain numbers that are a valid identification number in some country, while nothing else says they are one | `off` |
 
 | Action | What happens |
 |---|---|
 | `off` | Not checked |
 | `warn` | Trivium says what kind it found and goes on with the prompt unchanged |
 | `redact` | The finding is replaced by a placeholder such as `[REDACTED:github-token]`; hidden characters are removed |
+| `confirm` | You are asked before a cloud model gets the prompt; see [Approval](#approval) |
 | `local` | Only the local model may answer; see below |
 | `block` | The prompt is refused: nothing is routed, logged or sent. `ask` exits with code 2, the API answers 400 |
 
@@ -89,9 +92,34 @@ Trivium names the kind and the count, never the finding itself, and the decision
 after redaction. A config without a `guard` block gets the defaults above. `ask eval`, `ask calibrate`
 and `ask correct` do not use the guard.
 
+### Approval
+
+With `confirm`, for example `contact: confirm`, nothing goes to a cloud model until you agree. The question
+comes after routing, and only when the target is a cloud model:
+
+```text
+trivium: may be sensitive: 1 iban
+  destination: gpt-6-sol (codex, cloud)
+  l) keep it local   r) redact it and send   o) send it as it is, once   Enter) send nothing:
+```
+
+- Any other answer, no terminal, or no answer within `sensitivity.confirm_timeout` seconds (60) sends nothing.
+  The terminal app and the dashboard wait without a limit.
+- `once` is for this prompt, this target and one run. It is not offered when a secret was found.
+- The decision log and the history keep a placeholder, and the log records what you chose.
+- The router reads the prompt before you are asked. That happens on your machine, except with `systemone`:
+  that server gets the prompt with placeholders.
+- When several kinds are found, the strictest action counts: `block`, then `local`, then `confirm`.
+
+`uncertain: confirm` asks about doubtful numbers. Expect many questions if your prompts hold order numbers
+or ids: about 30% of all nine-digit numbers are valid somewhere.
+
+Approval in the terminal protects against mistakes, not against a program that runs as you: it could type the
+answer or start `claude` itself. For an assistant, see [Approval from another application](api.md#approval-from-another-application).
+
 ### Countries
 
-Every country is checked. But worldwide more than half of all nine-digit numbers are a valid identification
+Every country is checked. But worldwide about 30% of all nine-digit numbers are a valid identification
 number somewhere, so a plain number counts only when something else points to it:
 
 | | Anywhere | In your own countries |

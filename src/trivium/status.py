@@ -29,6 +29,7 @@ def recent_decisions(path: Path, limit: int = 25) -> list[dict]:
             continue
     feedback = {r["decision"]: r for r in records if r.get("type") == "feedback"}
     picks = {r["decision"]: r["target"] for r in records if r.get("type") == "pick"}
+    picks |= {r["decision"]: r["target"] for r in records if r.get("type") == "approval"}
     decisions = [dict(r, feedback=feedback.get(r.get("id")), target=picks.get(r.get("id"), r.get("target")))
                  for r in records if r.get("type") == "decision"]
     return decisions[::-1][:limit]
