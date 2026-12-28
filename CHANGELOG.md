@@ -23,6 +23,10 @@ What changed in Trivium, newest first. Dates are the day the change was pushed t
   [Splash](https://github.com/incoai/splash) on a Mac. A prompt that needs no tools is answered directly, without
   Claude Code; `fallback` takes over when the server is down. The guard sees the server as a cloud model, unless
   you mark it `private: true`: then prompts that must stay local may go there too.
+- **The router on another machine:** with `router.url`, `ask` uses the router of a machine of yours that has
+  `router.remote_listen` set. That opens a second port with the router only, never the dashboard or `/api`, and
+  with its own token (`ask token --router`). Off by default.
+- **How-to:** [Change a rule or the router's model](docs/how-to/change-rules-and-router.md).
 
 ### Fixed
 

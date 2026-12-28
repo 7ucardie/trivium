@@ -31,6 +31,12 @@ router:
   llama_threads: null   # null = all cores
   max_prompt_chars: 2500  # the request is front-loaded; longer prompts keep head + tail
   port: 8765
+  # Use the router on another machine of yours, such as a Mac, instead of one here. On that machine set
+  # remote_listen to its own address and a free port, e.g. 100.64.0.5:8766; here set url to
+  # http://100.64.0.5:8766 and TRIVIUM_ROUTER_TOKEN to what `ask token --router` prints there. Every prompt
+  # goes to that machine, also what must stay local. See docs/reference/configuration.md.
+  url: null
+  remote_listen: null
   laya_model: convaiinnovations/laya
   laya_revision: 55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851  # weights identical to the 2026-09-23 runs
   # typed-decisions: more often right on tools than the English checkpoint (null) on the bundled set.

@@ -14,6 +14,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 HOST = "127.0.0.1"
+REMOTE_BODY_LIMIT = 4 * 1024 * 1024
 
 
 def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = None) -> HTTPServer:
@@ -237,6 +238,90 @@ def make_server(engine, port: int, backend: str = "semif", cfg: dict | None = No
     return httpd
 
 
+def make_remote_server(engine, address: str, port: int, backend: str, cfg: dict) -> HTTPServer:
+    """The router for another machine, on its own port: /health, /route and /generate, each with the router
+    token. The dashboard and /api, which start claude and codex, do not exist here, whatever a request says
+    about its Host. Nothing about a prompt is logged."""
+    from . import config, security
+
+    expected = security.router_token()
+    identity = {k: cfg["router"].get(k) for k in config.ROUTER_IDENTITY}
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.0"
+        timeout = 60  # a connection that sends nothing does not hold a thread forever
+
+        def _json(self, code: int, body: dict) -> None:
+            data = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _allowed(self) -> bool:
+            if not security.token_ok(self.headers.get(security.TOKEN_HEADER), expected):
+                self._json(401, {"error": f"missing or wrong {security.TOKEN_HEADER}"})
+                return False
+            return True
+
+        def do_GET(self):
+            if not self._allowed():
+                return
+            if self.path != "/health":
+                return self._json(404, {"error": "not found"})
+            self._json(200, {"model": engine.metadata["source"], "backend": backend, "router": identity})
+
+        def do_POST(self):
+            if not self._allowed():
+                return
+            if self.path not in ("/route", "/generate"):
+                return self._json(404, {"error": "not found"})
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 < length <= REMOTE_BODY_LIMIT:
+                    return self._json(413, {"error": f"a body of 1 to {REMOTE_BODY_LIMIT} bytes is needed"})
+                body = json.loads(self.rfile.read(length))
+                if self.path == "/route":
+                    probs, timing = engine.route(body["state"], body["questions"])
+                    return self._json(200, {"probabilities": probs, "timing": timing})
+                chunks = iter(engine.generate(body["prompt"], body.get("max_tokens", 2048)))
+                first = next(chunks, "")  # a backend that cannot answer gives a clean 400
+            except (KeyError, TypeError, ValueError, RuntimeError, OSError) as error:
+                return self._json(400, {"error": f"{type(error).__name__}: {error}"})
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            for text in _chain(first, chunks):
+                self.wfile.write(text.encode())
+                self.wfile.flush()
+
+        def log_message(self, fmt, *args):
+            if self.command != "GET":  # /health is asked before every prompt
+                sys.stderr.write(f"trivium: remote {self.client_address[0]} {fmt % args}\n")
+
+    httpd = ThreadingHTTPServer((address, port), Handler)
+    httpd.daemon_threads = True
+    return httpd
+
+
+def serve_remote(engine, address: str, port: int, backend: str, cfg: dict, wait: float = 10) -> None:
+    """Run make_remote_server for as long as the process lives. At login the address of a VPN such as
+    Tailscale may not exist yet, so keep trying."""
+    told = False
+    while True:
+        try:
+            httpd = make_remote_server(engine, address, port, backend, cfg)
+        except OSError as error:
+            if not told:
+                print(f"trivium: cannot listen on {address}:{port} yet ({error}); trying again", file=sys.stderr)
+                told = True
+            time.sleep(wait)
+            continue
+        print(f"trivium: router for other machines on http://{address}:{port} (`ask token --router`)", file=sys.stderr)
+        return httpd.serve_forever()
+
+
 def port_free(port: int) -> bool:
     import socket
 
@@ -253,8 +338,15 @@ def _chain(first: str, rest):
     yield from rest
 
 
-def serve(engine, port: int, backend: str = "semif") -> None:
-    httpd = make_server(engine, port, backend)
+def serve(engine, port: int, backend: str = "semif", cfg: dict | None = None) -> None:
+    import threading
+
+    from . import config
+
+    cfg = cfg or config.load()
+    httpd = make_server(engine, port, backend, cfg)
+    if listen := config.listen_address(cfg):
+        threading.Thread(target=serve_remote, args=(engine, *listen, backend, cfg), daemon=True).start()
     print(f"trivium: serving {engine.metadata['source']} on http://{HOST}:{port} "
           f"(loaded in {engine.load_seconds:.1f}s)\n  dashboard: http://{HOST}:{port}/", file=sys.stderr)
     try:
@@ -263,29 +355,56 @@ def serve(engine, port: int, backend: str = "semif") -> None:
         pass
 
 
+def _message(error: urllib.error.HTTPError) -> str:
+    try:
+        return json.load(error).get("error", str(error))
+    except (ValueError, AttributeError):  # not from us, such as a proxy in between
+        return str(error)
+
+
 class Remote:
     """Same interface as Engine, over HTTP."""
 
-    def __init__(self, port: int):
-        self.base = f"http://{HOST}:{port}"
+    load_seconds = 0.0  # the model lives in the other process
+
+    def __init__(self, port: int, url: str | None = None):
+        """url: a router on another machine (router.url), with its token in TRIVIUM_ROUTER_TOKEN."""
+        self.base = (url or f"http://{HOST}:{port}").rstrip("/")
+        self.url = url
+        self.router: dict = {}  # which router answers there; only from another machine
+        self.why = "it does not answer"  # when alive() says no
         self.metadata = {"source": "remote"}
         self.backend = None
 
     def alive(self) -> bool:
         try:
-            with urllib.request.urlopen(f"{self.base}/health", timeout=0.5) as r:
+            request = urllib.request.Request(f"{self.base}/health", headers=self._headers())
+            with urllib.request.urlopen(request, timeout=3 if self.url else 0.5) as r:
                 health = json.load(r)
                 self.metadata = {"source": health["model"]}
                 # Servers from before this field existed could only run semif.
                 self.backend = health.get("backend", "semif")
+                self.router = health.get("router") or {}
                 return r.status == 200
-        except (urllib.error.URLError, OSError):
+        except urllib.error.HTTPError as error:
+            self.why = "it refuses the token in TRIVIUM_ROUTER_TOKEN" if error.code == 401 else f"it answers {error.code}"
             return False
+        except OSError:
+            return False
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self.why = "something else than a Trivium router answers there"
+            return False
+
+    def _headers(self) -> dict:
+        from .security import TOKEN_HEADER
+
+        token = os.environ.get("TRIVIUM_ROUTER_TOKEN", "").strip() if self.url else ""
+        return {"Content-Type": "application/json", **({TOKEN_HEADER: token} if token else {})}
 
     def _post(self, path: str, body: dict, timeout: float):
         request = urllib.request.Request(
             f"{self.base}{path}", data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json"},
+            headers=self._headers(),
         )
         return urllib.request.urlopen(request, timeout=timeout)
 
@@ -294,14 +413,16 @@ class Remote:
             with self._post("/route", {"state": state, "questions": questions}, timeout=60) as r:
                 body = json.load(r)
         except urllib.error.HTTPError as error:
-            raise ValueError(json.load(error).get("error", str(error))) from error
+            message = _message(error)
+            # A router on another machine that fails is like one that is down: the fallback takes over.
+            raise (RuntimeError if self.url else ValueError)(message) from error
         return body["probabilities"], body["timing"]
 
     def generate(self, prompt: str, max_tokens: int = 2048):
         try:
             response = self._post("/generate", {"prompt": prompt, "max_tokens": max_tokens}, timeout=600)
         except urllib.error.HTTPError as error:
-            raise RuntimeError(json.load(error).get("error", str(error))) from error
+            raise RuntimeError(_message(error)) from error
         with response as r:
             decoder = codecs.getincrementaldecoder("utf-8")()
             while chunk := r.read1(256):

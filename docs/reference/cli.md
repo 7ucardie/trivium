@@ -10,6 +10,7 @@ ask --to opus "..."                              # skip the router: target, shor
 ask --via codex "..."                            # keep the routed tier, use the other vendor
 ask --no-local "..."                             # never answer with the local model
 ask targets                                      # list targets and the config file in use
+ask token                                        # the token for the JSON API; --router: for another machine
 ```
 
 `--ask` shows the three likeliest targets with their probability, computed by routing the top

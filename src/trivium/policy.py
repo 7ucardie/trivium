@@ -83,6 +83,8 @@ def alternatives(cfg: dict, answers: dict, top: int = 2) -> list[tuple[str, floa
     Enumerates the `top` most likely options per question, routes every combination through
     the rules (thresholds ignored), and sums the joint probability per target, most likely first.
     """
+    if not answers:  # the router failed
+        return [(cfg["fallback"], 1.0)]
     per_question = []
     for qid, a in answers.items():
         ranked = sorted(a["probabilities"].items(), key=lambda kv: -kv[1])[:top]
