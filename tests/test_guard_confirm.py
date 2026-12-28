@@ -266,7 +266,12 @@ def test_ask_finds_the_terminal_when_stdin_and_stdout_are_pipes():
 
     with subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           pass_fds=(side,), preexec_fn=own_terminal, text=True) as proc:
-        assert os.read(main, 100) == b"question: "
-        os.write(main, b"o\n")
-        assert proc.communicate(timeout=10)[0] == "got o\n"
-    os.close(main), os.close(side)
+        try:
+            assert os.read(main, 100) == b"question: "
+            os.write(main, b"o\n")
+            # A terminal shows what is typed. On a Mac a program cannot end before that has been read.
+            assert os.read(main, 100).startswith(b"o")
+            assert proc.communicate(timeout=20)[0] == "got o\n"
+        finally:
+            proc.kill()  # does nothing after a normal end; a failure must not leave the test waiting
+            os.close(main), os.close(side)

@@ -24,6 +24,13 @@ from trivium.engine import Engine  # noqa: E402
 STORED = ROOT / "evals/scores/qwen3.5-4b-llamacpp-q4.jsonl"
 
 
+def source(key: str) -> dict:
+    """The labelled prompt a score belongs to: the score files leave out the repository it was typed in."""
+    name, _, index = key.rpartition(":")
+    lines = (ROOT / f"evals/{name}.jsonl").read_text(encoding="utf-8").splitlines()
+    return json.loads([x for x in lines if x.strip()][int(index)])
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--prompts", type=int, default=40)
@@ -37,7 +44,8 @@ def main() -> int:
     print(f"loaded in {engine.load_seconds:.0f} s", flush=True)
     moved, shifts, started = [], [], time.perf_counter()
     for row in rows:
-        probs, _ = engine.route(state.build(row["prompt"], row.get("repo"), cfg["router"]["max_prompt_chars"]), cfg["questions"])
+        repo = source(row["key"]).get("repo")
+        probs, _ = engine.route(state.build(row["prompt"], repo, cfg["router"]["max_prompt_chars"]), cfg["questions"])
         shifts.append(max(abs(probs[q][o] - p) for q, options in row["probs"].items() for o, p in options.items()))
         was, now = (policy.decide(cfg, cli.answers_for(cfg, "semif", p)).target for p in (row["probs"], probs))
         if was != now:
