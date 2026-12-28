@@ -61,6 +61,8 @@ history: on the larger set the hybrid did worse than semif and it was removed on
 
 ## Weekly check for new candidates
 
+For the packages themselves, see [Update the dependencies](update-dependencies.md).
+
 The workflow `update-models` runs every Monday and keeps one issue, "Router candidates to measure". It
 lists small models (2B to 12B) from Qwen, h2o-lightning, Kev and Jev that nobody has measured, and
 pinned versions that moved: the Qwen and Laya weights, semif, `llama-cpp-python` and `laya`. It changes

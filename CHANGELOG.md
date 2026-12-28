@@ -45,6 +45,12 @@ What changed in Trivium, newest first. Dates are the day the change was pushed t
   only, and passed on. Both now count.
 - New decision logs and the history file are readable by their owner only.
 
+### Changed
+
+- **Dependencies:** `uv.lock` takes no version younger than 3 days. A new workflow installs the locked packages on
+  Linux and a Mac and routes prompts with the real Qwen, and `scripts/update_deps.py` separates updates that can
+  break from those that cannot. See [Update the dependencies](docs/how-to/update-dependencies.md).
+
 ## v0.6.0, 2026-11-30
 
 ### Changed
