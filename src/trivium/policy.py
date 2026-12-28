@@ -16,6 +16,7 @@ class Decision:
     answers: dict = field(default_factory=dict)  # qid -> {"choice", "p", "probabilities"}
     unsure: list = field(default_factory=list)
     scores: dict = field(default_factory=dict)  # the router's raw scores, before any correction
+    private: float | None = None  # how private the model finds the prompt, when guard.judged is on
 
 
 def temper(probs: dict, temperature: float) -> dict:

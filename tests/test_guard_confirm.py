@@ -31,10 +31,17 @@ def ask(monkeypatch, tmp_path):
     monkeypatch.setattr(log, "LOG", tmp_path / "decisions.jsonl")
     monkeypatch.setattr(cli.state, "repo_name", lambda cwd: "demo")
 
-    def go(args, answer, cfg=ASK):
-        engine, ran = FakeEngine({"409": QUICK, "retry": CODE}), []
+    def go(args, answer, cfg=ASK, engine=None):
+        """engine: another one than the usual, or the error that loading it gives."""
+        engine, ran = engine or FakeEngine({"409": QUICK, "retry": CODE}), []
+
+        def backend(c, name=None):
+            if isinstance(engine, Exception):
+                raise engine
+            return engine
+
         tty = None if answer is None else Tty(answer)
-        monkeypatch.setattr(cli, "backend", lambda c, name=None: engine)
+        monkeypatch.setattr(cli, "backend", backend)
         monkeypatch.setattr(cli.config, "load", lambda: cfg)
         monkeypatch.setattr(cli, "open_tty", lambda: tty)
         monkeypatch.setattr(cli, "read_answer", lambda t, seconds: t.answer)

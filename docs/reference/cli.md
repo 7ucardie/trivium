@@ -27,6 +27,7 @@ route to Codex gpt-6-sol becomes Claude Sonnet.
 ask eval evals/prompts.jsonl                # how often the router picks the right answers and target
 ask calibrate evals/prompts.jsonl --write   # fit one temperature per question
 ask correct evals/scores/qwen3.5-4b-llamacpp-q4.jsonl --write   # fit a correction model on the scores
+ask judge evals/sensitivity-120.jsonl --write   # can the model tell that a prompt is private? keep the threshold
 ask export --out mine.jsonl                 # decision log -> labelled prompts, with the router's scores
 ```
 

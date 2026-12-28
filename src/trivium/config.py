@@ -261,11 +261,16 @@ def validate(cfg: dict) -> None:
         for option, w in (weights or {}).items():
             if option not in questions[qid]["options"] or not (isinstance(w, (int, float)) and w > 0):
                 raise ValueError(f"option_weights.{qid}.{option}: needs a known option and a positive number")
-    from .guard import ACTIONS, DEFAULTS, FOLDER_ACTIONS
+    from .guard import ACTIONS, DEFAULTS, FOLDER_ACTIONS, JUDGED_ACTIONS
 
     for category, action in (cfg.get("guard") or {}).items():
         if category not in DEFAULTS or (action is not False and action not in ACTIONS):  # YAML reads off as false
             raise ValueError(f"guard.{category}: needs one of {sorted(DEFAULTS)} and one of {ACTIONS}")
+    judged = (cfg.get("guard") or {}).get("judged") or "off"
+    if judged not in JUDGED_ACTIONS:
+        raise ValueError(f"guard.judged: needs one of {JUDGED_ACTIONS}")
+    if judged != "off" and cfg["router"].get("backend", "semif") != "semif":
+        raise ValueError("guard.judged needs the semif router: the others cannot answer an extra question here")
     sensitivity = cfg.get("sensitivity") or {}
     if not isinstance(sensitivity, dict) or set(sensitivity) - {"countries", "paths", "patterns", "confirm_timeout"}:
         raise ValueError("sensitivity: needs `countries`, `paths`, `patterns` or `confirm_timeout`")

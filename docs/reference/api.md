@@ -13,7 +13,7 @@ directly:
 | POST | `/api/decide` | `{prompt, cwd}` | the decision: `id`, `target`, `answers`, `alternatives`, and `guard` (what the [guard](configuration.md#guard) found; `prompt` is the prompt after redaction). `kept_local` is true when the guard allows only the local model; picking or running another target then gives 400. `needs_approval` is null, or says what was `found` and which `choices` there are. 400 when the guard blocks |
 | POST | `/api/pick` | `{id, target}` | records choosing another target |
 | POST | `/api/run` | `{id, target?, mode}` | `mode: "oneshot"` streams text; `"terminal"` opens a window. 409 when a person must agree first |
-| POST | `/api/approve` | `{id, target?, choice}` | records and carries out what a person chose: `local`, `redact` or `once`. Returns the `target` to run and the `prompt` as it will be sent |
+| POST | `/api/approve` | `{id, target?, choice}` | records and carries out what a person chose, one of the `choices`: `local`, `redact` or `once`. Returns the `target` to run and the `prompt` as it will be sent |
 | POST | `/api/rate` | `{id, verdict, should?}` | records `good` or `bad` |
 
 Every `/api` call needs the header `X-Trivium-Token` with the value from `ask token`, and POST bodies

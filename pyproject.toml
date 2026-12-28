@@ -56,7 +56,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-trivium = ["targets.yaml", "correction.json", "phones.json", "phones-LICENSE.txt", "_semif/LICENSE", "web/*.html"]
+trivium = ["targets.yaml", "correction.json", "judged.json", "phones.json", "phones-LICENSE.txt", "_semif/LICENSE", "web/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

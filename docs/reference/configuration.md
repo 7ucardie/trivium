@@ -132,7 +132,7 @@ and set `TRIVIUM_ROUTER_TOKEN` there to what `ask token --router` prints on the 
 
 ## Guard
 
-Before a prompt goes to the router, the decision log or a model, Trivium checks it for seven kinds of
+Before a prompt goes to the router, the decision log or a model, Trivium checks it for eight kinds of
 content. Each kind has its own action in the `guard` block:
 
 ```yaml
@@ -143,6 +143,7 @@ guard:
   personal: warn
   contact: warn
   custom: local
+  judged: off
   uncertain: off
 ```
 
@@ -154,6 +155,7 @@ guard:
 | `personal` | Payment card numbers, IBANs of all 89 countries that use them, and national identification numbers of 55 countries, see [Countries](#countries) | `warn` |
 | `contact` | E-mail addresses and phone numbers of all countries, see [Countries](#countries) | `warn` |
 | `custom` | Your own patterns, see [Sensitive folders and patterns](#sensitive-folders-and-patterns) | `local` |
+| `judged` | What the router's own model finds private, whatever its shape, see [Judged by the model](#judged-by-the-model) | `off` |
 | `uncertain` | Plain numbers that are a valid identification number in some country, while nothing else says they are one | `off` |
 
 | Action | What happens |
@@ -203,6 +205,32 @@ or ids: about 30% of all nine-digit numbers are valid somewhere.
 
 Approval in the terminal protects against mistakes, not against a program that runs as you: it could type the
 answer or start `claude` itself. For an assistant, see [Approval from another application](api.md#approval-from-another-application).
+
+### Judged by the model
+
+The other kinds know shapes. "Marieke is to be fired and does not know yet" has none, but the router's model can
+tell that it is private. Off by default:
+
+```yaml
+guard:
+  judged: confirm    # or warn, or local
+```
+
+- **How good it is:** on prompts it was not tuned on it caught 26 of 30 private ones, with no alarm on 127
+  everyday prompts and 30 that looked alike ([measurement](../../evals/results/2026-12-28-sensitivity.md)). So it
+  misses about one in eight. It adds a question; it does not promise that nothing leaves. Keep `paths` and
+  `patterns` for what must never go out.
+- **Which routers:** the threshold belongs to one router. `llamacpp` has one. For `mlx` and `torch`, measure it
+  once: [Let the model judge prompts](../how-to/judge-prompts.md). `laya` and `systemone` cannot do it.
+- **Not judged counts as private.** When the router fails, when no threshold was measured, or when the prompt is
+  longer than about 29,000 characters, the finding is `unjudged-content` and gets the same action.
+- **`--to` and `--via` do not skip it.** With `--to` the router's model is asked this one question, so `ask --to`
+  becomes slower, most of all without `ask serve`.
+- There is no place to redact, so `redact` and `block` do not exist for it, and the choice "redact it and send" is
+  not offered. With `confirm` and `local` the decision log keeps nothing of the text.
+- A prompt longer than `router.max_prompt_chars` is judged in parts, which takes a question per part. How well
+  that works was not measured.
+- `ask clean` and the history of older sessions do not use it.
 
 ### Countries
 
@@ -260,7 +288,7 @@ would not log today, and `ask clean --write` changes them:
 
 What it does not do:
 
-- **It recognises shapes, not meaning.** A secret without a known shape (a password in a sentence, a
+- **It recognises shapes, not meaning,** except for `judged`. A secret without a known shape (a password in a sentence, a
   key in a format not listed) passes, and so does an injection in other words than the ones above.
 - **It reads the prompt only.** Files that Claude Code or Codex open later are not checked.
 - **`injection` warns by default** because the same text is legitimate when you ask about it ("what

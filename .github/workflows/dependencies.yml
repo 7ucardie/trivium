@@ -9,7 +9,10 @@ on:
       - uv.lock
       - src/trivium/engine.py
       - src/trivium/_semif/**
+      - src/trivium/judge.py
+      - src/trivium/judged.json
       - scripts/check_routing.py
+      - scripts/check_judged.py
       - .github/workflows/dependencies.yml
   workflow_dispatch:
 
@@ -61,3 +64,4 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
       - run: uv sync --locked --extra llamacpp
       - run: uv run --locked --extra llamacpp python scripts/check_routing.py --prompts 40
+      - run: uv run --locked --extra llamacpp python scripts/check_judged.py

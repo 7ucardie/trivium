@@ -12,6 +12,7 @@ os.environ["TRIVIUM_CONFIG"] = str(Path(__file__).parent.parent / "src" / "trivi
 os.environ["TRIVIUM_CALIBRATION"] = str(Path(__file__).parent / "no-calibration.yaml")
 os.environ["TRIVIUM_TARGET_OVERRIDES"] = str(Path(__file__).parent / "no-target-overrides.yaml")
 os.environ["TRIVIUM_CORRECTION"] = str(Path(__file__).parent / "no-correction.json")
+os.environ["TRIVIUM_JUDGED"] = str(Path(__file__).parent / "no-judged.json")
 
 REAL = {"Popen": subprocess.Popen, "run": subprocess.run}
 FORBIDDEN = {"claude", "codex", "open"}

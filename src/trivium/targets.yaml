@@ -55,6 +55,9 @@ guard:
   personal: warn     # card numbers, IBANs and national identification numbers; `local` keeps them off cloud models
   contact: warn      # e-mail addresses and phone numbers
   custom: local      # your own patterns, listed below
+  # What the router's own model finds private, such as "Ann has a burn-out": off, warn, confirm or local. It misses
+  # about one in eight. Measured on `llamacpp`; for another runtime run `ask judge` first (docs/how-to/judge-prompts.md).
+  judged: off
   uncertain: off     # plain numbers that are a valid identification number somewhere; `confirm` asks you
 
 # What is sensitive to you. Prompts typed in a listed folder, or below it, stay on the local model
