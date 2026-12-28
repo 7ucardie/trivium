@@ -6,6 +6,8 @@ What changed in Trivium, newest first. Dates are the day the change was pushed t
 
 ### Added
 
+- **`ask clean`:** cleans the prompts and rating notes that older versions left in the decision log, with the
+  guard settings you have now. It only counts until you add `--write`.
 - **Guard action `local`:** a prompt with such a finding is answered by the local model or refused, never
   sent to a cloud model, also with `--to`, `--via`, `--no-local`, a pick or `/api/run`, and when the
   router fails. The decision log keeps a placeholder. Set it per kind, for example `personal: local`; the
