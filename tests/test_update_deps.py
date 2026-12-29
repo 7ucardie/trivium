@@ -22,6 +22,15 @@ def test_the_limit_given_to_uv():
     assert [deps.next_line(v) for v in ("2.5.0", "0.32.5", "0.0.6", "2026.9.29")] == ["3", "0.33", "0.0.7", None]
 
 
+@pytest.mark.parametrize("was, now", [
+    ("laya>=0.3.20,<0.4", "laya>=0.3.20"), ("llama-cpp-python==0.3.35", "llama-cpp-python>=0.3.35"), ("torch<3", "torch"),
+    ("mlx>=0.32.2; sys_platform == 'darwin'", "mlx>=0.32.2; sys_platform == 'darwin'"),
+    ("mlx==0.32.2,<0.33; sys_platform=='darwin' and python_version<'3.15'",
+     "mlx>=0.32.2; sys_platform=='darwin' and python_version<'3.15'")])
+def test_a_major_update_frees_the_version_but_keeps_the_marker(was, now):
+    assert deps.loosen(was) == now
+
+
 def test_newest_skips_young_yanked_and_test_versions():
     def up(day, yanked=False):
         return [{"upload_time_iso_8601": f"2026-12-{day:02}T08:00:00.000000Z", "yanked": yanked}]
