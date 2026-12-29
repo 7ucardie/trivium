@@ -29,7 +29,7 @@ dependencies = [
 # router.runtime: torch, for CUDA GPUs (and Apple GPUs through MPS).
 torch = ["torch>=2.13", "accelerate>=1.15"]
 # router.runtime: llamacpp, CPU scoring from a local GGUF file.
-llamacpp = ["llama-cpp-python>=0.3.35", "numpy>=2"]
+llamacpp = ["llama-cpp-python==0.3.38", "numpy>=2"]
 # router.backend: laya.
 laya = ["laya>=0.3.20,<0.4"]
 

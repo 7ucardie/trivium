@@ -2576,7 +2576,7 @@ requires-dist = [
     { name = "accelerate", marker = "extra == 'torch'", specifier = ">=1.15" },
     { name = "huggingface-hub", specifier = ">=1.0" },
     { name = "laya", marker = "extra == 'laya'", specifier = ">=0.3.20,<0.4" },
-    { name = "llama-cpp-python", marker = "extra == 'llamacpp'", specifier = ">=0.3.35" },
+    { name = "llama-cpp-python", marker = "extra == 'llamacpp'", specifier = "==0.3.38" },
     { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = ">=0.32.2" },
     { name = "mlx-lm", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = ">=0.31.3" },
     { name = "numpy", marker = "extra == 'llamacpp'", specifier = ">=2" },
