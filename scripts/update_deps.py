@@ -72,6 +72,12 @@ def direct(project: dict) -> dict[str, str]:
     return {re.match(r"[A-Za-z0-9._-]+", r)[0].lower().replace("_", "-"): r for rs in lists for r in rs}
 
 
+def loosen(requirement: str) -> str:
+    """Take an upper limit or a pin away; the lower limit and the marker after ; stay."""
+    version, semicolon, marker = requirement.partition(";")
+    return re.sub(r",\s*<[^,;\s]+|(?<=[\w\]])<[^,;\s]+", "", version).replace("==", ">=") + semicolon + marker
+
+
 def newest(files: dict, before: datetime) -> str | None:
     """The highest final version whose first file was uploaded before this moment."""
     good = []
@@ -108,9 +114,9 @@ def main() -> int:
         if args.major:
             if args.major not in old:
                 parser.error(f"{args.major} is not in uv.lock")
-            if args.major in named:  # take an upper limit or a pin away; the lower one stays
+            if args.major in named:
                 was = named[args.major]
-                now = re.sub(r",\s*<[^,;\s]+|(?<=[\w\]])<[^,;\s]+", "", was).replace("==", ">=")
+                now = loosen(was)
                 (work / "pyproject.toml").write_text(project_text.replace(f'"{was}"', f'"{now}"'), encoding="utf-8")
             uv_lock(work, "-P", args.major)
         else:
