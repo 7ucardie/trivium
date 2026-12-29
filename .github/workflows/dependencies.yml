@@ -23,9 +23,6 @@ concurrency:
   group: dependencies-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  UV_PYTHON: "3.14"
-
 jobs:
   install:
     strategy:

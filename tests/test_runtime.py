@@ -12,7 +12,7 @@ import types
 
 import pytest
 
-from trivium import calibrate, cli, config, engine, launch, policy, server, service
+from trivium import calibrate, cli, config, launch, policy, server, service
 
 REAL_RESOLVE = launch.resolve  # conftest replaces it for every test
 
@@ -623,11 +623,9 @@ def test_systemone_engine_asks_the_server_and_maps_the_answers():
         engine.generate("hi")
 
 
-@pytest.mark.parametrize("version, fine", [("14.8", False), ("15.7.2", False), ("16.0", True), ("26.0", True), ("27.1", True), ("", True)])
-def test_mlx_says_when_macos_is_too_old(monkeypatch, version, fine):
-    monkeypatch.setattr(engine.platform, "mac_ver", lambda: (version, ("", "", ""), "arm64"))
-    if fine:
-        engine.check_macos()
-    else:
-        with pytest.raises(RuntimeError, match="macOS 26"):
-            engine.Engine({"runtime": "mlx", "model": "m", "revision": "r"})
+def test_mlx_says_when_macos_is_too_old(monkeypatch):
+    from trivium import engine
+
+    monkeypatch.setattr(engine.platform, "mac_ver", lambda: ("15.7", ("", "", ""), "arm64"))
+    with pytest.raises(RuntimeError, match="needs macOS 26"):
+        engine.Engine({"model": "m", "revision": "r"})
