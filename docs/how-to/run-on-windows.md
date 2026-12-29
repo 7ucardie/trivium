@@ -15,7 +15,7 @@ CPU wheel instead:
 
 ```sh
 git clone https://github.com/7ucardie/trivium && cd trivium
-uv tool install -e . --with "llama-cpp-python==0.3.35" --with "numpy>=2" --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+uv tool install -e . --with "llama-cpp-python==0.3.38" --with "numpy>=2" --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 ```
 
 ## 2. Choose the runtime

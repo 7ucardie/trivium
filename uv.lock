@@ -634,7 +634,7 @@ wheels = [
 
 [[package]]
 name = "llama-cpp-python"
-version = "0.3.35"
+version = "0.3.38"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "diskcache" },
@@ -642,7 +642,7 @@ dependencies = [
     { name = "numpy" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1a/71/5ecdad726b87527b361d9d95313c6591f27bb3fad79c9ab524ad4250b4c9/llama_cpp_python-0.3.35.tar.gz", hash = "sha256:1139dbb54509074b70893fab8554e3b079aa9f4d312058ce4018ef0019e3de12", size = 74868054, upload-time = "2026-08-17T09:41:34.939Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6c/50/e3eba8a25c3927659da15d80bdc3f5ce8692f4f7cda16eeabde5185e1164/llama_cpp_python-0.3.38.tar.gz", hash = "sha256:0570c9736b5e2a239b651da18687238eeba7fc2369dcdfd8cbb009dc1321e23f", size = 79441646, upload-time = "2026-11-23T09:23:00.326Z" }
 
 [[package]]
 name = "markdown-it-py"
@@ -1701,7 +1701,7 @@ requires-dist = [
     { name = "accelerate", marker = "extra == 'torch'", specifier = ">=1.15" },
     { name = "huggingface-hub", specifier = ">=1.0" },
     { name = "laya", marker = "extra == 'laya'", specifier = ">=0.3.20,<0.4" },
-    { name = "llama-cpp-python", marker = "extra == 'llamacpp'", specifier = "==0.3.35" },
+    { name = "llama-cpp-python", marker = "extra == 'llamacpp'", specifier = "==0.3.38" },
     { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = ">=0.32.2" },
     { name = "mlx-lm", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = ">=0.31.3" },
     { name = "numpy", marker = "extra == 'llamacpp'", specifier = ">=2" },
