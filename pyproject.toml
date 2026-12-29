@@ -33,7 +33,7 @@ torch = ["torch>=2.13", "accelerate>=1.15"]
 # router.runtime: llamacpp, CPU scoring from a local GGUF file.
 llamacpp = ["llama-cpp-python==0.3.35", "numpy>=2"]
 # router.backend: laya.
-laya = ["laya>=0.3.20,<0.4"]
+laya = ["laya>=0.6,<0.7"]
 
 [project.urls]
 Homepage = "https://github.com/7ucardie/trivium"
