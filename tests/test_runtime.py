@@ -621,3 +621,11 @@ def test_systemone_engine_asks_the_server_and_maps_the_answers():
         SystemOneEngine({"systemone_url": "file:///etc/passwd"})
     with pytest.raises(RuntimeError, match="only decides"):
         engine.generate("hi")
+
+
+def test_mlx_says_when_macos_is_too_old(monkeypatch):
+    from trivium import engine
+
+    monkeypatch.setattr(engine.platform, "mac_ver", lambda: ("15.7", ("", "", ""), "arm64"))
+    with pytest.raises(RuntimeError, match="needs macOS 26"):
+        engine.Engine({"model": "m", "revision": "r"})

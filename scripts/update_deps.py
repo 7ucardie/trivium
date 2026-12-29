@@ -5,7 +5,7 @@
     python scripts/update_deps.py --major torch     # allow the breaking update of one package (on its own branch)
 
 Breaking means that the first number that is not zero goes up: 1.x to 2.x, but also 0.32 to 0.33. Versions
-younger than `exclude-newer` in pyproject.toml are never taken. Needs Python 3.11 and uv; changes nothing
+younger than `exclude-newer` in pyproject.toml are never taken. Needs Python 3.14 and uv; changes nothing
 but uv.lock, except with --major, which also widens the range in pyproject.toml when that is in the way.
 """
 

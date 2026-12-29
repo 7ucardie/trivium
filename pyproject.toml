@@ -6,7 +6,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "src/trivium/_semif/LICENSE"]
 authors = [{ name = "Ellert van der Vecht", email = "7ucardie@gmail.com" }]
-requires-python = ">=3.10,<3.14"
+requires-python = ">=3.14"
 keywords = ["llm", "router", "claude-code", "codex", "mlx", "qwen", "semif", "laya"]
 classifiers = [
   "Development Status :: 3 - Alpha",

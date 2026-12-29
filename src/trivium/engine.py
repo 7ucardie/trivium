@@ -1,13 +1,14 @@
 """The local model: semif option-logit routing and plain generation, sharing one Qwen in memory.
 
 Three runtimes read the same prompt and answer slots through the vendored semif code:
-  mlx       Apple Silicon (default)
+  mlx       Apple Silicon with macOS 26 or newer (default)
   torch     CUDA GPUs, or Apple GPUs through MPS; needs the `torch` extra
   llamacpp  CPU, from a local GGUF file; decides only, needs the `llamacpp` extra
 """
 
 from __future__ import annotations
 
+import platform
 import threading
 import time
 
@@ -20,6 +21,9 @@ class Engine:
         started = time.perf_counter()
         source, revision = router_cfg["model"], router_cfg["revision"]
         if self.runtime == "mlx":
+            macos = platform.mac_ver()[0]  # empty elsewhere; a Python built with an older SDK sees 26 as 16
+            if macos and int(macos.split(".")[0]) < 16:
+                raise RuntimeError(f"router.runtime mlx needs macOS 26 or newer, this is {macos}")
             from ._semif import mlx_backend as scorer
 
             self.model, self.tokenizer, self.metadata = scorer.load_model(
