@@ -48,11 +48,11 @@
 </p>
 <p align="center">
   <!-- Stack -->
-  <img alt="Python" src="https://img.shields.io/badge/Python-3.10%E2%80%933.13-3776AB.svg?logo=python&logoColor=white&style=for-the-badge">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.14%2B-3776AB.svg?logo=python&logoColor=white&style=for-the-badge">
   <img alt="uv" src="https://img.shields.io/badge/uv-managed-DE5FE9.svg?logo=uv&logoColor=white&style=for-the-badge">
   <img alt="MLX" src="https://img.shields.io/badge/MLX-default%20runtime-000000.svg?logo=apple&logoColor=white&style=for-the-badge">
   <img alt="Qwen3.5-4B" src="https://img.shields.io/badge/Qwen3.5--4B-router-615CED.svg?style=for-the-badge">
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon-000000.svg?logo=apple&logoColor=white&style=for-the-badge">
+  <img alt="macOS" src="https://img.shields.io/badge/macOS%2026%2B-Apple%20Silicon-000000.svg?logo=apple&logoColor=white&style=for-the-badge">
 </p>
 
 A local System-1 router that sends each prompt to the right model: a local Qwen, Claude Code, or Codex.
@@ -99,10 +99,10 @@ The router runs on your machine. Your prompt only leaves it through the tool it 
 You need:
 
 - One of three runtimes for the Qwen3.5-4B router (`router.runtime`):
-  - `mlx` (default): macOS on Apple Silicon, about 9 GB of free memory in bf16, less with `bits: 8`.
+  - `mlx` (default): macOS 26 or newer on Apple Silicon, about 9 GB of free memory in bf16, less with `bits: 8`.
   - `torch`: a CUDA GPU with about 9 GB of memory, or an Apple GPU through MPS.
   - `llamacpp`: any CPU, from a 2.9 GB 4-bit GGUF file. It decides only, so local targets go to Claude.
-- [uv](https://docs.astral.sh/uv/) and Python 3.10–3.13.
+- [uv](https://docs.astral.sh/uv/) and Python 3.14 or newer.
 - The [Claude Code](https://code.claude.com) and/or [Codex](https://github.com/openai/codex) CLIs,
   logged in, for the targets you want to use.
 

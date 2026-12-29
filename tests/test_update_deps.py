@@ -1,14 +1,10 @@
 """scripts/update_deps.py: which update may break something, and which is too young."""
 
 import importlib.util
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-
-if sys.version_info < (3, 11):
-    pytest.skip("the script needs tomllib", allow_module_level=True)
 
 spec = importlib.util.spec_from_file_location("update_deps", Path(__file__).parent.parent / "scripts/update_deps.py")
 deps = importlib.util.module_from_spec(spec)

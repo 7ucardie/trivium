@@ -4,7 +4,7 @@ In this tutorial you install Trivium, look at one routing decision, get one answ
 model, open one routed session and rate it. It takes about fifteen minutes, most of it the model
 download.
 
-It follows the default setup: macOS on Apple Silicon with about 9 GB of free memory, and the
+It follows the default setup: macOS 26 or newer on Apple Silicon with about 9 GB of free memory, and the
 [Claude Code](https://code.claude.com) and [Codex](https://github.com/openai/codex) CLIs installed
 and logged in. For another machine, see [Runtimes and backends](../reference/runtimes-and-backends.md).
 

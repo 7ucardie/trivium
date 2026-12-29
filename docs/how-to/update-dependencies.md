@@ -16,7 +16,7 @@ A scheduled Claude task does this every week and follows this page. By hand it i
 ## Update what cannot break
 
 ```sh
-python scripts/update_deps.py --check   # Python 3.11 or newer: what would change, and what is breaking
+python scripts/update_deps.py --check   # Python 3.14 or newer: what would change, and what is breaking
 python scripts/update_deps.py           # writes uv.lock
 ```
 
