@@ -51,6 +51,8 @@ What changed in Trivium, newest first. Dates are the day the change was pushed t
 
 ### Changed
 
+- **Python 3.14 or newer** is required; 3.10 to 3.13 are no longer supported. The `mlx` runtime needs **macOS 26 or
+  newer** and says so on an older one.
 - **Dependencies:** `uv.lock` takes no version younger than 3 days. A new workflow installs the locked packages on
   Linux and a Mac and routes prompts with the real Qwen, and `scripts/update_deps.py` separates updates that can
   break from those that cannot. See [Update the dependencies](docs/how-to/update-dependencies.md).

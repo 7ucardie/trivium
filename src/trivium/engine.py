@@ -1,17 +1,26 @@
 """The local model: semif option-logit routing and plain generation, sharing one Qwen in memory.
 
 Three runtimes read the same prompt and answer slots through the vendored semif code:
-  mlx       Apple Silicon (default)
+  mlx       Apple Silicon with macOS 26 or newer (default)
   torch     CUDA GPUs, or Apple GPUs through MPS; needs the `torch` extra
   llamacpp  CPU, from a local GGUF file; decides only, needs the `llamacpp` extra
 """
 
 from __future__ import annotations
 
+import platform
 import threading
 import time
 
 RUNTIMES = ["mlx", "torch", "llamacpp"]
+
+
+def check_macos() -> None:
+    """Say it plainly when macOS is too old for the mlx runtime. Other systems get the error of the backend."""
+    version = platform.mac_ver()[0]
+    # A Python built with an older SDK sees macOS 26 as 16; there was never a real macOS 16 to 25.
+    if version and int(version.split(".")[0]) < 16:
+        raise RuntimeError(f"router.runtime mlx needs macOS 26 or newer, this is macOS {version}")
 
 
 class Engine:
@@ -20,6 +29,7 @@ class Engine:
         started = time.perf_counter()
         source, revision = router_cfg["model"], router_cfg["revision"]
         if self.runtime == "mlx":
+            check_macos()
             from ._semif import mlx_backend as scorer
 
             self.model, self.tokenizer, self.metadata = scorer.load_model(

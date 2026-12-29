@@ -3,7 +3,7 @@
 ## Runtimes
 
 All three runtimes read the same prompt and answer slots through the vendored semif code, so they make
-the same decisions up to arithmetic. On the bundled set, against `mlx`, on an Apple M5 Pro:
+the same decisions up to arithmetic. On the bundled set, against `mlx`, on an Apple M5 Pro. `mlx` needs macOS 26 or newer:
 
 | Runtime | Right target | Changed targets | Changed answers | Largest score change | p50 per prompt |
 |---|---|---|---|---|---|
