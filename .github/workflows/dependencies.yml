@@ -36,7 +36,7 @@ jobs:
       UV_PYTHON: ${{ matrix.python }}
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync --locked
       - name: Import the default runtime
         run: |
@@ -52,7 +52,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync --locked --extra torch --extra laya
       - run: uv run --locked --extra torch --extra laya python -c "import torch, accelerate, laya; import trivium._semif.core, trivium._semif.shared, trivium.laya_engine; from transformers import TextIteratorStreamer"
 
@@ -61,7 +61,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync --locked --extra llamacpp
       - run: uv run --locked --extra llamacpp python scripts/check_routing.py --prompts 40
       - run: uv run --locked --extra llamacpp python scripts/check_judged.py
