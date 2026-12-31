@@ -11,6 +11,10 @@
   `llamacpp` runtime with the shipped GGUF; the `systemone` backend ships off.
 - The guard recognises known shapes of secrets and of injected instructions. It lowers the chance that
   one leaves your machine; it does not make a prompt safe. See [Guard](configuration.md#guard).
+- The guard kind `judged` misses about one private prompt in eight, and works on short prompts only. The threshold that is
+  shipped is for `llamacpp`; see [Judged by the model](configuration.md#judged-by-the-model).
+- A server as a target (`base_url`) and the router on another machine (`router.url`) are new. They were tested against
+  stand-ins, not with a real Splash server or two machines.
 - `ask service` uses launchd on macOS and a scheduled task on Windows; there is none for Linux.
 - Windows was tested on one machine, with the `llamacpp` runtime: routing, the API, one-shot answers and
   opening a console. The terminal app and `--ask` are written for it but were not tried by hand.

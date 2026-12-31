@@ -2,7 +2,20 @@
 
 What changed in Trivium, newest first. Dates are the day the change was pushed to `main`.
 
-## Unreleased
+## v0.7.0, 2026-12-31
+
+Prompts that must not leave: the guard can now keep a prompt on your own machine, or ask you first.
+
+### Upgrading
+
+1. You need Python 3.14, and macOS 26 for the `mlx` runtime. In your clone: `git pull && uv sync`, and
+   `uv tool install -e . --force` if you installed `ask` as a tool. Then restart `ask serve`.
+2. The new guard kind `contact` warns about e-mail addresses and phone numbers. Set `guard.contact: off` if you
+   do not want that.
+3. Run `ask clean` to see what older versions left in the decision log. `ask clean --write` cleans it, without a backup.
+
+A `targets.yaml` of your own keeps working. `confirm`, `local`, `judged`, `base_url` and `router.url` do nothing until you
+set them.
 
 ### Added
 
@@ -53,6 +66,9 @@ What changed in Trivium, newest first. Dates are the day the change was pushed t
 
 - **Python 3.14 or newer** is required; 3.10 to 3.13 are no longer supported. The `mlx` runtime needs **macOS 26 or
   newer** and says so on an older one.
+- **Claude models:** `claude-sonnet` is `claude-sonnet-5-6` and `claude-opus` is `claude-opus-5-6`. A config of your own
+  keeps its models.
+- **`mlx` 0.33** is locked. Routing with the real model on `mlx` was not measured again.
 - **Dependencies:** `uv.lock` takes no version younger than 3 days. A new workflow installs the locked packages on
   Linux and a Mac and routes prompts with the real Qwen, and `scripts/update_deps.py` separates updates that can
   break from those that cannot. See [Update the dependencies](docs/how-to/update-dependencies.md).
