@@ -13,6 +13,7 @@ on:
       - src/trivium/judged.json
       - scripts/check_routing.py
       - scripts/check_judged.py
+      - scripts/try_out.py
       - .github/workflows/dependencies.yml
   workflow_dispatch:
 
@@ -65,3 +66,4 @@ jobs:
       - run: uv sync --locked --extra llamacpp
       - run: uv run --locked --extra llamacpp python scripts/check_routing.py --prompts 40
       - run: uv run --locked --extra llamacpp python scripts/check_judged.py
+      - run: uv run --locked --extra llamacpp python scripts/try_out.py --runtime llamacpp
