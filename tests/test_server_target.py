@@ -242,7 +242,8 @@ def test_direct_never_stands_in_for_the_local_model(splash):
     cfg = setup(splash.url, "local", route=False, runtime="llamacpp", private=True, direct=True)
     with pytest.raises(guard.LocalOnly):
         app(cfg).decide(WORK, ".")
-    cfg["rules"] = [{"when": {}, "to": "splash"}]
+    # With a local model to fall back on, the router may choose it for a question like this one.
+    cfg = setup(splash.url, "local", private=True, direct=True)
     assert app(cfg).decide(WORK, ".")["target"]["name"] == "splash"  # chosen for this question, and private
 
 

@@ -57,7 +57,7 @@ def test_print_events_shows_status_then_text(capsys):
     out, err = capsys.readouterr()
     assert got and "thinking" in err and out.rstrip().endswith("hello world") and "late" not in out + err
     assert repl.print_events(iter([("status", "thinking"), ("error", "usage limit")])) is False
-    assert "usage limit" in capsys.readouterr().out
+    assert "usage limit" in capsys.readouterr().err
 
 
 def test_only_the_answer_goes_into_a_pipe(capsys):
