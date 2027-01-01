@@ -44,8 +44,10 @@ def api_key(target: dict) -> str:
 
 def direct(target: dict, answers: dict | None) -> bool:
     """A server target answers a prompt that needs no tools itself, without Claude Code: its ~25K-token
-    system prompt costs ~24 s of prefill on a cold Mac, the bare question a fraction of a second."""
-    return bool(target.get("base_url")) and ((answers or {}).get("tools") or {}).get("choice") == "none"
+    system prompt costs ~24 s of prefill on a cold Mac, the bare question a fraction of a second. With
+    `direct: true` it answers every prompt itself: a search server, for one, cannot run Claude Code."""
+    return bool(target.get("base_url")) and (
+        target.get("direct") is True or ((answers or {}).get("tools") or {}).get("choice") == "none")
 
 
 def healthy(target: dict) -> bool:

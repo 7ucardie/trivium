@@ -227,3 +227,29 @@ def test_ask_keep_local_can_mean_the_private_server(ask, splash):
 
 def test_ask_no_local_skips_the_private_server(ask, splash, capsys):
     assert ask(["--no-local", "--dry", "what is 409"], None, setup(splash.url, private=True))[2][-1]["target"] == "claude-haiku"
+
+
+# --- a server that is no chat model ---------------------------------------------------------------
+
+def test_direct_never_opens_claude_code(ask, splash, capsys):
+    cfg = setup(splash.url, route=False, direct=True)
+    code, ran, _, _ = ask(["--to", "splash", WORK], None, cfg)
+    assert code == 0 and ran == [] and "409 is Conflict" in capsys.readouterr().out
+    assert app(cfg).direct("splash", None)
+
+
+def test_direct_never_stands_in_for_the_local_model(splash):
+    cfg = setup(splash.url, "local", route=False, runtime="llamacpp", private=True, direct=True)
+    with pytest.raises(guard.LocalOnly):
+        app(cfg).decide(WORK, ".")
+    # With a local model to fall back on, the router may choose it for a question like this one.
+    cfg = setup(splash.url, "local", private=True, direct=True)
+    assert app(cfg).decide(WORK, ".")["target"]["name"] == "splash"  # chosen for this question, and private
+
+
+def test_direct_needs_a_server_and_a_yes_or_no():
+    opus = {**CFG["targets"]["claude-opus"], "direct": True}
+    with pytest.raises(ValueError, match="base_url"):
+        config.validate({**CFG, "targets": {**CFG["targets"], "claude-opus": opus}})
+    with pytest.raises(ValueError, match="direct"):
+        setup(DOWN, direct="yes")

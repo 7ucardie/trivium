@@ -237,10 +237,11 @@ def validate(cfg: dict) -> None:
         if "base_url" in t:
             if t["vendor"] != "claude" or not re.fullmatch(r"https?://[^\s\"']+", str(t["base_url"])):
                 raise ValueError(f"target {name}: base_url needs vendor claude and an http(s) URL, e.g. http://mymac.local:8000")
-        elif only := {"private", "fallback", "context", "api_key_env"} & set(t):
+        elif only := {"private", "fallback", "context", "api_key_env", "direct"} & set(t):
             raise ValueError(f"target {name}: {', '.join(sorted(only))} needs a base_url")
-        if not isinstance(t.get("private", False), bool):
-            raise ValueError(f"target {name}: private must be true or false")
+        for flag in ("private", "direct"):
+            if not isinstance(t.get(flag, False), bool):
+                raise ValueError(f"target {name}: {flag} must be true or false")
         if "fallback" in t and "base_url" in targets.get(t["fallback"], {"base_url": None}):
             raise ValueError(f"target {name}: fallback needs a target without a base_url, e.g. claude-haiku")
     for key in ("default", "fallback"):

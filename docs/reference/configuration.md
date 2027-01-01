@@ -69,6 +69,7 @@ rules:
 | `api_key_env` | Another variable for the key than `SPLASH_API_KEY` |
 | `fallback` | Target to use when the server does not answer `/health` within two seconds; without it Trivium does not check |
 | `private` | `true`: the server is yours, see below. Default `false` |
+| `direct` | `true`: answer every prompt over the API and never open Claude Code, for a server that is no chat model, such as a search engine. It never stands in for the local model: without one, a prompt that must stay local is refused. Default `false` |
 
 - A prompt the router reads as needing no tools is answered over the server's API. Other prompts open Claude
   Code against the server.
