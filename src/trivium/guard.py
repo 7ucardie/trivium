@@ -367,11 +367,12 @@ def check_local(report: list[dict], target: dict) -> None:
 
 
 def local_name(cfg: dict) -> str | None:
-    """The target that answers what must stay local: the local model, else the first private server."""
+    """The target that answers what must stay local: the local model, else the first private server. Not one that is
+    `direct`: that is for one kind of question, and the router has to choose it."""
     names = [n for n, t in cfg["targets"].items() if t["vendor"] == "local"] if config.answers_locally(cfg) else []
     # A System One server reads the prompt to route it, so with one nothing can be kept local.
     if cfg["router"].get("backend") != "systemone":
-        names += [n for n, t in cfg["targets"].items() if t.get("private")]
+        names += [n for n, t in cfg["targets"].items() if t.get("private") and not t.get("direct")]
     return names[0] if names else None
 
 

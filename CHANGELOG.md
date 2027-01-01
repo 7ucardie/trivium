@@ -2,6 +2,18 @@
 
 What changed in Trivium, newest first. Dates are the day the change was pushed to `main`.
 
+## Unreleased
+
+### Added
+
+- **`direct: true`** on a target with a `base_url`: every prompt is answered over the API, also with `--to`. For a server
+  that is no chat model, such as a search engine over your documents.
+
+### Fixed
+
+- **`ask -p` into a file or another program:** the line "answering with the local model" and errors ended up in the answer.
+  They now go to stderr.
+
 ## v0.7.0, 2026-12-31
 
 Prompts that must not leave: the guard can now keep a prompt on your own machine, or ask you first.

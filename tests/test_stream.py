@@ -54,7 +54,13 @@ def test_one_shot_uses_streaming_flags_and_reports_exit_codes(monkeypatch, tmp_p
 
 def test_print_events_shows_status_then_text(capsys):
     got = repl.print_events(iter([("status", "thinking"), ("text", "hello"), ("text", " world"), ("status", "late")]))
-    out = capsys.readouterr().out
-    assert got and "thinking" in out and out.rstrip().endswith("hello world") and "late" not in out
+    out, err = capsys.readouterr()
+    assert got and "thinking" in err and out.rstrip().endswith("hello world") and "late" not in out + err
     assert repl.print_events(iter([("status", "thinking"), ("error", "usage limit")])) is False
     assert "usage limit" in capsys.readouterr().out
+
+
+def test_only_the_answer_goes_into_a_pipe(capsys):
+    repl.print_events(iter([("status", "thinking"), ("text", "hello"), ("error", "cut off")]))
+    shown = capsys.readouterr()
+    assert shown.out == "hello\n" and "thinking" in shown.err and "cut off" in shown.err
